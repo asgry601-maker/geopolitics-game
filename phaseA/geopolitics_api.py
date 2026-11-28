@@ -456,6 +456,15 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "api/ai/contracts":
             # قراردادهای خروجی نقش‌ها؛ بدون اطلاعات محرمانه یا دسترسی تغییردهنده.
             self._json(dict(ok=True, contracts=AI_MANAGER.role_contracts()))
+        elif path == "api/ai/requests":
+            query = parse_qs(u.query)
+            try:
+                limit = int((query.get("limit") or ["50"])[0])
+            except (TypeError, ValueError):
+                limit = 50
+            limit = max(0, min(100, limit))
+            # فقط فراداده چرخه درخواست؛ متن درخواست و پاسخ نمایش داده نمی‌شود.
+            self._json(dict(ok=True, workflow=AI_MANAGER.workflow_snapshot(limit)))
         elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
