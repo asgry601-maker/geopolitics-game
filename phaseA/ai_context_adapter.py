@@ -154,12 +154,13 @@ def _safe_calendar_metadata(state):
         status = event.get("status")
         if category not in allowed_categories:
             continue
-        if status not in ("scheduled", "due", "completed", "cancelled"):
+        due_date = str(event.get("due_date") or "")[:20]
+        if status not in ("scheduled", "due") or not _date_is_valid(due_date):
             continue
         result.append({
             "id": str(event.get("id") or "")[:40],
             "category": category,
-            "due_date": str(event.get("due_date") or "")[:20],
+            "due_date": due_date,
             "status": status,
             "days_remaining": max(0, min(36500, int(_number(event.get("days_remaining"), 0)))),
         })
