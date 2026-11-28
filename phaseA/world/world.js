@@ -645,6 +645,7 @@ function updateTradeShips() {
 
     if (conflict) {
       oldPos = previousPos;
+      pos = { lat: oldPos.lat, lon: oldPos.lon };
       /* اگر مکث در موقعیت قبلی هم امن نیست، نزدیک‌ترین نقطه امنِ ابتدا/انتهای مسیر بررسی می‌شود. */
       var parking = [oldPos, d.a, d.b], parkIndex, safePark;
       safePark = null;
