@@ -303,14 +303,15 @@ function maritimeFindRoute(a, b) {
       if (g[start] == null || starts[i].distance < g[start]) {
         g[start] = starts[i].distance;
         h = estimateToGoal(grid.nodes[start]);
-        maritimeHeapPush(open, { id: start, f: g[start] + h });
+        maritimeHeapPush(open, { id: start, g: g[start], f: g[start] + h });
       }
     }
     while (open.length) {
       currentItem = maritimeHeapPop(open);
-      if (bestTotal < Infinity && currentItem.f >= bestTotal) break;
       current = currentItem.id;
-      if (closed[current]) continue;
+      /* رکوردهای قدیمیِ صف که پس از بهبود هزینه باقی مانده‌اند نباید معیار توقف A* شوند. */
+      if (currentItem.g !== g[current] || closed[current]) continue;
+      if (bestTotal < Infinity && currentItem.f >= bestTotal) break;
       closed[current] = true;
       if (goalMap[current]) {
         tentative = g[current] + goalCost[current];
@@ -328,7 +329,7 @@ function maritimeFindRoute(a, b) {
           came[nid] = current;
           g[nid] = tentative;
           h = estimateToGoal(grid.nodes[nid]);
-          maritimeHeapPush(open, { id: nid, f: tentative + h });
+          maritimeHeapPush(open, { id: nid, g: tentative, f: tentative + h });
         }
       }
     }
