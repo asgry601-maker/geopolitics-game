@@ -57,7 +57,13 @@ class AIContextAdapterTests(unittest.TestCase):
                 "visibility_mode": "confidential",
                 "messages": [{"body": "private negotiation"}],
             }],
-            "calendar_events": [{"id": "CAL-1"}],
+            "calendar_events": [
+                {"id": "CAL-1", "category": "diplomatic", "due_date": "2026-11-08",
+                 "status": "scheduled", "days_remaining": 3,
+                 "title": "PRIVATE CALENDAR TITLE", "details": {"secret": "calendar secret"}},
+                {"id": "CAL-2", "category": "military", "due_date": "2026-11-09",
+                 "status": "scheduled", "days_remaining": 4},
+            ],
             "inbox_messages": [{"id": "MSG-1"}],
             "live_ai_active": False,
         }
@@ -68,7 +74,7 @@ class AIContextAdapterTests(unittest.TestCase):
             "game_clock", "state_integrity_summary", "subsystem_health",
             "recent_system_events", "public_country_summaries", "economy_summary",
             "active_diplomatic_topics", "public_events", "public_conflict_summary",
-            "broad_region_status",
+            "broad_region_status", "upcoming_calendar_events",
         }
         self.assertEqual(set(result.keys()), expected)
 
@@ -98,6 +104,15 @@ class AIContextAdapterTests(unittest.TestCase):
         topics = result["active_diplomatic_topics"]
         self.assertEqual(len(topics), 2)
         self.assertTrue(all("terms" not in item for item in topics))
+
+    def test_calendar_context_is_public_and_excludes_private_or_military_fields(self):
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        calendar = result["upcoming_calendar_events"]
+        self.assertEqual(len(calendar), 1)
+        self.assertEqual(calendar[0]["id"], "CAL-1")
+        self.assertEqual(calendar[0]["days_remaining"], 3)
+        self.assertNotIn("title", calendar[0])
+        self.assertNotIn("details", calendar[0])
 
     def test_handles_missing_or_invalid_state(self):
         self.assertEqual(ai_context_adapter.build_public_context(None, FakeEngine), {})
