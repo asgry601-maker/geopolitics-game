@@ -473,12 +473,21 @@ _REQUESTS = {}
 def _expire_requests_locked(now):
     cutoff = now - _REQUEST_TTL_SECONDS
     expired = []
+    newly_expired = []
     for request_id, request in list(_REQUESTS.items()):
         if request.get("created_at", 0) < cutoff:
             expired.append(request_id)
+            continue
+        if (request.get("status") in ("queued", "processing")
+                and now > request.get("deadline", now + 1)):
+            request["status"] = "expired"
+            request["updated_at"] = now
+            newly_expired.append(request_id)
     for request_id in expired:
         _REQUESTS.pop(request_id, None)
-    return len(expired)
+    for request_id in newly_expired:
+        _record_event("ai_request_expired", detail=request_id)
+    return len(expired) + len(newly_expired)
 
 
 def create_workflow_request(sender, sender_role, recipient, recipient_role,
