@@ -427,46 +427,89 @@ function tradeShipDistanceKm(a, b) {
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
 }
 
+function maritimeRouteLengthKm(points) {
+  var total = 0, i;
+  if (!points || points.length < 2) return 0;
+  for (i = 1; i < points.length; i++) total += tradeShipDistanceKm(points[i - 1], points[i]);
+  return total;
+}
+
+/* مدیریت ترافیک کشتی‌های تجاری: هر کشتی جایگاهش را با کشتی‌های پذیرفته‌شده قبلی می‌سنجد. */
 function updateTradeShips() {
   if (!globe) return;
   if (!TRADE_SHIPS_ENABLED || !TRADE_SHIP_DATA.length) {
     globe.objectsData([]);
     return;
   }
-  var now = Date.now() / 1000, i, k, d, t, pos, blocked, other;
+  var now = Date.now() / 1000, i, k, d, t, pos, accepted = [];
+  var safeDistanceKm = 65, routeLength, stepT, attempt, conflict, candidate, oldPos;
   for (i = 0; i < TRADE_SHIP_DATA.length; i++) {
     d = TRADE_SHIP_DATA[i];
     t = ((now / d.period + d.phase) % 1 + 1) % 1;
+    routeLength = d.route && d.route.length > 1 ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b);
+    stepT = routeLength > 0 ? safeDistanceKm / routeLength : 0;
     pos = d.route && d.route.length > 1 ? maritimeRoutePosition(d.route, t) : tradeShipPosition(d.a, d.b, t);
-    blocked = false;
-    for (k = 0; k < i; k++) {
-      other = TRADE_SHIP_DATA[k];
-      if (tradeShipDistanceKm(pos, other) < 45) { blocked = true; break; }
-    }
-    if (blocked) {
-      d.waiting = true;
-      if (d.lat == null || d.lon == null) {
-        d.lat = d.a.lat;
-        d.lon = d.a.lon;
+    conflict = false;
+
+    for (k = 0; k < accepted.length; k++) {
+      if (tradeShipDistanceKm(pos, accepted[k]) < safeDistanceKm) {
+        conflict = true;
+        break;
       }
+    }
+
+    /* اگر مسیر با کشتی دیگری تداخل داشت، کشتی عقب‌تر در مسیر مکث می‌کند. */
+    if (conflict) {
+      for (attempt = 1; attempt <= 8; attempt++) {
+        candidate = d.route && d.route.length > 1
+          ? maritimeRoutePosition(d.route, Math.max(0, t - stepT * attempt))
+          : tradeShipPosition(d.a, d.b, Math.max(0, t - stepT * attempt));
+        conflict = false;
+        for (k = 0; k < accepted.length; k++) {
+          if (tradeShipDistanceKm(candidate, accepted[k]) < safeDistanceKm) {
+            conflict = true;
+            break;
+          }
+        }
+        if (!conflict) {
+          pos = candidate;
+          break;
+        }
+      }
+    }
+
+    if (conflict) {
+      oldPos = d.lat == null || d.lon == null ? d.a : { lat: d.lat, lon: d.lon };
+      conflict = false;
+      for (k = 0; k < accepted.length; k++) {
+        if (tradeShipDistanceKm(oldPos, accepted[k]) < safeDistanceKm) {
+          conflict = true;
+          break;
+        }
+      }
+      if (!conflict) pos = oldPos;
+      else {
+        /* در نبود فضای امن، کشتی متوقف می‌ماند و اولویت عبور به کشتی قبلی داده می‌شود. */
+        pos = oldPos;
+      }
+      d.waiting = true;
     } else {
       d.waiting = false;
-      d.lat = pos.lat;
-      d.lon = pos.lon;
     }
-    d.statusText = d.waiting ? 'توقف موقت؛ مسیر جلو اشغال است' : 'در حال حرکت';
+
+    d.lat = pos.lat;
+    d.lon = pos.lon;
+    d.statusText = d.waiting ? 'در انتظار باز شدن مسیر' : 'در حال حرکت';
+    accepted.push({ lat: d.lat, lon: d.lon });
   }
-  /* تا پایان ساخت کامل زیرسیستم کشتی‌ها، محاسبات داده و حرکت نگه داشته می‌شود
-     اما لایه بصری عمداً خاموش است؛ نمایش در مرحله نهایی فعال خواهد شد. */
+
+  /* نمایش بصری تا پایان تکمیل زیرسیستم کشتی‌ها خاموش می‌ماند. */
   if (!TRADE_SHIPS_RENDER_ENABLED) {
     globe.objectsData([]);
     return;
   }
-  /* آبجکت‌ها را کمی بالاتر از سطح کره قرار می‌دهیم تا بدنه داخل بافت زمین فرو نرود.
-     اندازه با فاصله دوربین تنظیم می‌شود تا در زوم‌های مختلف قابل‌دیدن بماند. */
   var camera = globe.camera ? globe.camera() : null;
   var cameraDistance = camera && camera.position ? camera.position.length() : 240;
-  /* دوربین نزدیک‌تر = کشتی کمی بزرگ‌تر؛ دوربین دورتر = کشتی کوچک‌تر. */
   var zoomScale = Math.max(0.8, Math.min(1.8, 240 / Math.max(1, cameraDistance)));
   globe.objectsData(TRADE_SHIP_DATA)
     .objectLat(function (d) { return d.lat; })
