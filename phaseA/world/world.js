@@ -571,73 +571,108 @@ function tradeShipUpdateVoyageState(ship, cycle) {
 }
 
 /* مدیریت ترافیک کشتی‌های تجاری: هر کشتی جایگاهش را با کشتی‌های پذیرفته‌شده قبلی می‌سنجد. */
+/* بررسی برخورد مسیر حرکت دو کشتی در طول بازه به‌روزرسانی؛ فقط فاصله لحظه‌ای کافی نیست. */
+function tradeShipPathsConflict(a0, a1, b0, b1, safeDistanceKm) {
+  if (!a0 || !a1 || !b0 || !b1) return tradeShipDistanceKm(a1 || a0, b1 || b0) < safeDistanceKm;
+  var moveA = tradeShipDistanceKm(a0, a1);
+  var moveB = tradeShipDistanceKm(b0, b1);
+  var steps = Math.max(4, Math.ceil(Math.max(moveA, moveB) / Math.max(1, safeDistanceKm * 0.5)));
+  steps = Math.min(48, steps);
+  var i, t, pa, pb;
+  for (i = 0; i <= steps; i++) {
+    t = i / steps;
+    pa = tradeShipPosition(a0, a1, t);
+    pb = tradeShipPosition(b0, b1, t);
+    if (tradeShipDistanceKm(pa, pb) < safeDistanceKm) return true;
+  }
+  return false;
+}
+
+/* مدیریت ترافیک کشتی‌های تجاری؛ برخورد در طول حرکت نیز بررسی می‌شود. */
 function updateTradeShips() {
   if (!globe) return;
   if (!TRADE_SHIPS_ENABLED || !TRADE_SHIP_DATA.length) {
-    if (window.ShipsLayer) { ShipsLayer.setVisible(false); if (!TRADE_SHIP_DATA.length) ShipsLayer.setShips([]); }
+    if (window.ShipsLayer) {
+      ShipsLayer.setVisible(false);
+      if (!TRADE_SHIP_DATA.length) ShipsLayer.setShips([]);
+    }
     return;
   }
   var now = Date.now() / 1000, i, k, d, t, pos, accepted = [];
-  var safeDistanceKm = 65, routeLength, stepT, cycleStep, attempt, conflict, candidate, oldPos;
+  var safeDistanceKm = 65, routeLength, stepT, cycleStep, attempt, conflict;
+  var candidate, previousPos, chosenCycle, candidateCycle, oldPos;
   for (i = 0; i < TRADE_SHIP_DATA.length; i++) {
     d = TRADE_SHIP_DATA[i];
     t = ((now / d.period + d.phase) % 1 + 1) % 1;
-    routeLength = d._routeLengthKm || (d.route && d.route.length > 1 ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b));
+    routeLength = d._routeLengthKm || (d.route && d.route.length > 1
+      ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b));
     d._routeLengthKm = routeLength;
     stepT = routeLength > 0 ? safeDistanceKm / routeLength : 0;
-    /* بخش رفت و برگشت هرکدام ۳۵٪ چرخه‌اند؛ تبدیل فاصله مسیر به گام چرخه */
     cycleStep = stepT * 0.35;
+    previousPos = d.lat == null || d.lon == null ? null : { lat: d.lat, lon: d.lon };
     pos = tradeShipUpdateVoyageState(d, t);
+    if (!previousPos) previousPos = { lat: pos.lat, lon: pos.lon };
+    chosenCycle = t;
     conflict = false;
 
     for (k = 0; k < accepted.length; k++) {
-      if (tradeShipDistanceKm(pos, accepted[k]) < safeDistanceKm) {
+      if (tradeShipPathsConflict(previousPos, pos, accepted[k].from, accepted[k].to, safeDistanceKm)) {
         conflict = true;
         break;
       }
     }
 
-    /* اگر مسیر با کشتی دیگری تداخل داشت، کشتی عقب‌تر در مسیر مکث می‌کند. */
+    /* در صورت تداخل، کشتی با گام‌های کوچک‌تر روی مسیر عقب می‌ماند تا فاصله امن پیدا شود. */
     if (conflict) {
-      for (attempt = 1; attempt <= 8; attempt++) {
-        candidate = tradeShipUpdateVoyageState(d, Math.max(0, t - cycleStep * attempt));
+      for (attempt = 1; attempt <= 12; attempt++) {
+        candidateCycle = Math.max(0, t - cycleStep * attempt);
+        candidate = tradeShipUpdateVoyageState(d, candidateCycle);
         conflict = false;
         for (k = 0; k < accepted.length; k++) {
-          if (tradeShipDistanceKm(candidate, accepted[k]) < safeDistanceKm) {
+          if (tradeShipPathsConflict(previousPos, candidate,
+              accepted[k].from, accepted[k].to, safeDistanceKm)) {
             conflict = true;
             break;
           }
         }
         if (!conflict) {
           pos = candidate;
+          chosenCycle = candidateCycle;
           break;
         }
       }
     }
 
     if (conflict) {
-      oldPos = d.lat == null || d.lon == null ? d.a : { lat: d.lat, lon: d.lon };
-      conflict = false;
-      for (k = 0; k < accepted.length; k++) {
-        if (tradeShipDistanceKm(oldPos, accepted[k]) < safeDistanceKm) {
-          conflict = true;
-          break;
+      oldPos = previousPos;
+      /* اگر مکث در موقعیت قبلی هم امن نیست، نزدیک‌ترین نقطه امنِ ابتدا/انتهای مسیر بررسی می‌شود. */
+      var parking = [oldPos, d.a, d.b], parkIndex, safePark;
+      safePark = null;
+      for (parkIndex = 0; parkIndex < parking.length && !safePark; parkIndex++) {
+        if (!parking[parkIndex]) continue;
+        safePark = true;
+        for (k = 0; k < accepted.length; k++) {
+          if (tradeShipPathsConflict(parking[parkIndex], parking[parkIndex],
+              accepted[k].from, accepted[k].to, safeDistanceKm)) {
+            safePark = false;
+            break;
+          }
         }
-      }
-      if (!conflict) pos = oldPos;
-      else {
-        /* در نبود فضای امن، کشتی متوقف می‌ماند و اولویت عبور به کشتی قبلی داده می‌شود. */
-        pos = oldPos;
+        if (safePark) pos = { lat: parking[parkIndex].lat, lon: parking[parkIndex].lon };
       }
       d.waiting = true;
+      /* وضعیت بار و سفر با زمان جاری هماهنگ می‌ماند، حتی اگر موقعیت موقتاً متوقف شده باشد. */
+      tradeShipUpdateVoyageState(d, t);
+      d.statusText = 'در انتظار باز شدن مسیر';
     } else {
       d.waiting = false;
+      /* تابع وضعیت، داده محموله را برای همان زمان انتخاب‌شده نیز تثبیت می‌کند. */
+      tradeShipUpdateVoyageState(d, chosenCycle);
     }
 
     d.lat = pos.lat;
     d.lon = pos.lon;
-    if (d.waiting) d.statusText = 'در انتظار باز شدن مسیر';
-    accepted.push({ lat: d.lat, lon: d.lon });
+    accepted.push({ from: previousPos, to: { lat: d.lat, lon: d.lon } });
   }
 
   /* داده و موقعیت واقعی به ماژول مستقل داده می‌شود؛ نمایش فعلاً غیرفعال است. */
