@@ -368,15 +368,19 @@ function refreshTradeShips() {
   if (!globe) return;
   var next = [], pacts = (ST && ST.pact_records) || [], i, j, members, a, b, pa, pb;
   if (TRADE_SHIPS_ENABLED && TRADE_SHIPS_DEMO_MODE) {
-    /* مسیر آزمایشی عمداً از روی قاره آفریقا عبور مستقیم دارد؛ کشتی باید مسیر آبی جایگزین را پیدا کند. */
-    a = { lat: 0, lon: -30 };
-    b = { lat: 0, lon: 60 };
-    var demoRoute = maritimeFindRoute(a, b);
-    if (demoRoute && demoRoute.points && demoRoute.points.length > 2) {
-      next.push({ id: 'visual-demo-1', a: a, b: b, route: demoRoute.points, origin: 'اقیانوس اطلس', destination: 'اقیانوس هند', cargo: 'بار نمایشی', statusText: 'آزمایش مسیر چندبخشی', phase: 0.08, period: 150, demo: true });
-      next.push({ id: 'visual-demo-2', a: a, b: b, route: demoRoute.points, origin: 'اقیانوس اطلس', destination: 'اقیانوس هند', cargo: 'بار نمایشی', statusText: 'آزمایش مسیر چندبخشی', phase: 0.42, period: 150, demo: true });
-      next.push({ id: 'visual-demo-3', a: a, b: b, route: demoRoute.points, origin: 'اقیانوس اطلس', destination: 'اقیانوس هند', cargo: 'بار نمایشی', statusText: 'آزمایش مسیر چندبخشی', phase: 0.76, period: 150, demo: true });
-    }
+    /* مرحله فعلی فقط حضور و حرکت کشتی‌ها را روی آبِ باز بررسی می‌کند.
+       آزمون مسیرهای دورزننده خشکی در مرحله جداگانه انجام می‌شود. */
+    a = { lat: 8, lon: -48 };
+    b = { lat: 8, lon: -18 };
+    var demoRoute = [
+      a,
+      { lat: 9, lon: -38 },
+      { lat: 8, lon: -28 },
+      b
+    ];
+    next.push({ id: 'visual-demo-1', a: a, b: b, route: demoRoute, origin: 'اقیانوس اطلس', destination: 'اقیانوس اطلس', cargo: 'بار نمایشی', statusText: 'آزمایش حرکت روی آب', phase: 0.08, period: 150, demo: true });
+    next.push({ id: 'visual-demo-2', a: a, b: b, route: demoRoute, origin: 'اقیانوس اطلس', destination: 'اقیانوس اطلس', cargo: 'بار نمایشی', statusText: 'آزمایش حرکت روی آب', phase: 0.42, period: 150, demo: true });
+    next.push({ id: 'visual-demo-3', a: a, b: b, route: demoRoute, origin: 'اقیانوس اطلس', destination: 'اقیانوس اطلس', cargo: 'بار نمایشی', statusText: 'آزمایش حرکت روی آب', phase: 0.76, period: 150, demo: true });
   } else if (TRADE_SHIPS_ENABLED && MAP && FEATS) {
     for (i = 0; i < pacts.length && next.length < TRADE_SHIP_MAX; i++) {
       if (!pacts[i] || pacts[i].status !== 'active' || pacts[i].type !== 'trade') continue;
