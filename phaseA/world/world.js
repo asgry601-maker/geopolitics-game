@@ -515,10 +515,19 @@ function postJSON(url, obj, cb, errCb) {
   x.setRequestHeader('Content-Type', 'application/json');
   x.onreadystatechange = function () {
     if (x.readyState !== 4) return;
+    if (x.status < 200 || x.status >= 300) {
+      if (errCb) errCb(x.status, x.responseText);
+      return;
+    }
+    var data;
     try {
-      if (x.status >= 200 && x.status < 300) cb(JSON.parse(x.responseText));
-      else if (errCb) errCb(x.status, x.responseText);
-    } catch (e) { if (errCb) errCb(e && e.message ? e.message : String(e), null); }
+      data = JSON.parse(x.responseText);
+    } catch (e) {
+      if (errCb) errCb('پاسخ JSON نامعتبر از سرور', x.responseText);
+      return;
+    }
+    /* خطای کد رابط کاربری نباید اشتباهاً به‌عنوان قطع ارتباط شبکه گزارش شود. */
+    cb(data);
   };
   x.send(JSON.stringify(obj));
 }
@@ -3009,16 +3018,27 @@ function startGame(confirmed) {
   postJSON('api/init', payload, function (r) {
     if (!r.ok) {
       if (r.needConfirm) { confirmBox(function () { startGame(true); }); return; }
-      el('startErr').textContent = r.error || 'خطا';
+      el('startErr').textContent = r.error || 'شروع بازی از طرف موتور تأیید نشد.';
       return;
     }
     flash(r.out || 'بازی آغاز شد!');
-    SELECTED = c;                      /* داشبورد کشور انتخاب‌شده پس از شروع */
-    /* از همان پاسخ api/init استفاده می‌کنیم تا درخواست موازیِ state باعث رقابت
-       چندبارهٔ انتخاب کشور و رندر ناقص پروفایل نشود. سپس فقط یک بار کشور را می‌خوانیم. */
+    SELECTED = c;
+    /* اگر رندر داشبورد خطا بدهد، نباید انتخاب کشور و بارگذاری پروفایل متوقف شود. */
     if (r.state) {
-      applyLoadedState(r.state, true);
-      selectCountry(c, true);
+      try {
+        applyLoadedState(r.state, true);
+      } catch (uiError) {
+        flash('بازی آغاز شد؛ خطای رابط داشبورد: ' + (uiError && uiError.message ? uiError.message : uiError));
+      }
+      window.setTimeout(function () {
+        if (SELECTED !== c) return;
+        try {
+          selectCountry(c, true);
+        } catch (selectionError) {
+          flash('بازی آغاز شد؛ خطا در نمایش پروفایل: ' +
+            (selectionError && selectionError.message ? selectionError.message : selectionError));
+        }
+      }, 0);
     } else {
       loadState(function (ok) {
         if (ok && SELECTED === c) selectCountry(c, true);
