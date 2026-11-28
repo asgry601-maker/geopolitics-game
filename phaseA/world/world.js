@@ -366,7 +366,8 @@ function maritimeRouteIsClear(a, b) {
   var ax = Math.cos(la) * Math.cos(loa), ay = Math.cos(la) * Math.sin(loa), az = Math.sin(la);
   var bx = Math.cos(lb) * Math.cos(lob), by = Math.cos(lb) * Math.sin(lob), bz = Math.sin(lb);
   var omega = Math.acos(Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz)));
-  var steps = Math.max(2, Math.ceil(omega / (0.12 * r))), t, pos;
+  /* نمونه‌برداری متراکم‌تر برای کاهش احتمال عبور مسیر از جزیره‌ها و زبانه‌های باریک خشکی. */
+  var steps = Math.max(2, Math.ceil(omega / (0.06 * r))), t, pos;
   for (t = 1; t < steps; t++) {
     pos = tradeShipPosition(a, b, t / steps);
     if (maritimeIsLand(pos.lon, pos.lat)) return false;
