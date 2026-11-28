@@ -547,6 +547,7 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         "error": None,
         "response": None,
         "mailbox_message_id": message["id"],
+        "retry_count": 0,
     }
     with _LOCK:
         _expire_requests_locked(now)
@@ -642,11 +643,25 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
             return False, "provider_mismatch"
         if request.get("status") in ("completed", "failed", "expired"):
             return False, "request_already_closed"
-        request["status"] = "queued" if retryable else "failed"
+        if retryable and request.get("retry_count", 0) < 2:
+            mailbox_item = None
+            for message in _MESSAGES:
+                if message.get("id") == request.get("mailbox_message_id"):
+                    mailbox_item = message
+                    break
+            if mailbox_item is None:
+                return False, "mailbox_message_unavailable"
+            mailbox_item["status"] = "pending"
+            mailbox_item["created_at"] = now
+            request["retry_count"] = request.get("retry_count", 0) + 1
+            request["status"] = "queued"
+            request["deadline"] = now + 180
+        else:
+            request["status"] = "failed"
         request["error"] = str(error)[:160]
         request["updated_at"] = now
-    _record_event("ai_request_retry" if retryable else "ai_request_failed",
-                  provider, str(error)[:120])
+    _record_event("ai_request_retry" if request.get("status") == "queued"
+                  else "ai_request_failed", provider, str(error)[:120])
     return True, None
 
 
@@ -692,6 +707,6 @@ def workflow_snapshot(limit=50):
                 1 for item in _REQUESTS.values()
                 if item.get("status") == status
             )
-    return {"active_requests": len(_REQUESTS), "counts": counts,
+    return {"active_requests": sum(counts.values()), "counts": counts,
             "requests": public, "max_requests": _REQUEST_LIMIT,
             "ttl_seconds": _REQUEST_TTL_SECONDS}
