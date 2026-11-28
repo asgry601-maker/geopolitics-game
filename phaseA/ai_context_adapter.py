@@ -132,7 +132,7 @@ def _conflict_overview(state, world, engine):
     total = sum(item["dyads"] for item in regions.values())
     return {
         "summary": "%d abstract conflict pair(s) recorded across %d region(s)" % (
-            len(set()), sum(1 for item in regions.values() if item["dyads"] > 0)),
+            total, sum(1 for item in regions.values() if item["dyads"] > 0)),
         "pair_count": total,
     }, broad
 
