@@ -139,6 +139,33 @@ def _conflict_overview(state, world, engine):
     }, broad
 
 
+def _safe_calendar_metadata(state):
+    """Expose dates/status for civilian calendar items, never titles/details."""
+    result = []
+    events = state.get("calendar_events")
+    if not isinstance(events, list):
+        return result
+    allowed_categories = set(("meeting", "political", "economic", "trade",
+                              "diplomatic", "social", "project", "other", "general"))
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        category = event.get("category")
+        status = event.get("status")
+        if category not in allowed_categories:
+            continue
+        if status not in ("scheduled", "due", "completed", "cancelled"):
+            continue
+        result.append({
+            "id": str(event.get("id") or "")[:40],
+            "category": category,
+            "due_date": str(event.get("due_date") or "")[:20],
+            "status": status,
+            "days_remaining": max(0, min(36500, int(_number(event.get("days_remaining"), 0)))),
+        })
+    result.sort(key=lambda item: (item["due_date"], item["id"]))
+    return result[-30:]
+
 def build_public_context(state, engine):
     """Return only the allowlisted, summarized fields accepted by AI Manager."""
     if not isinstance(state, dict):
@@ -220,6 +247,7 @@ def build_public_context(state, engine):
     }
 
     event_metadata = _safe_event_metadata(state)
+    calendar_metadata = _safe_calendar_metadata(state)
     conflict_summary, broad_regions = _conflict_overview(state, world, engine)
     calendar = state.get("calendar_events")
     pacts = state.get("pact_records")
@@ -250,6 +278,7 @@ def build_public_context(state, engine):
         "economy_summary": economy_summary,
         "active_diplomatic_topics": _public_topics(state),
         "public_events": event_metadata,
+        "upcoming_calendar_events": calendar_metadata,
         "public_conflict_summary": conflict_summary,
         "broad_region_status": broad_regions,
     }
