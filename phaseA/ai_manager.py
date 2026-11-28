@@ -267,3 +267,133 @@ def validate_envelope(envelope):
 
 
 _record_event("manager_initialized", detail="network adapters disabled")
+
+
+# Role-specific output contracts. These describe informational outputs only;
+# none of the roles can issue executable commands or directly change game state.
+_ROLE_PAYLOAD_RULES = {
+    "quality_monitor": {
+        "required": ("severity", "findings"),
+        "allowed": ("severity", "findings", "recommendations", "component"),
+        "severity": ("info", "warning", "critical"),
+        "list_fields": ("findings", "recommendations"),
+    },
+    "abstract_conflict_overview": {
+        "required": ("overall_status", "summary", "regions"),
+        "allowed": ("overall_status", "summary", "regions"),
+        "overall_status": ("stable", "tense", "crisis", "unknown"),
+        "list_fields": ("regions",),
+    },
+    "diplomacy": {
+        "required": ("counterpart", "topic", "proposal_summary"),
+        "allowed": ("counterpart", "topic", "proposal_summary",
+                    "response_position", "public_message"),
+        "response_position": ("supportive", "neutral", "opposed", "pending"),
+    },
+    "world_reactions": {
+        "required": ("event_id", "reactions"),
+        "allowed": ("event_id", "reactions"),
+        "list_fields": ("reactions",),
+    },
+    "news_chat": {
+        "required": ("headline", "summary", "category"),
+        "allowed": ("headline", "summary", "category"),
+        "category": ("politics", "economy", "society", "diplomacy",
+                     "infrastructure", "general"),
+    },
+}
+
+_ENVELOPE_TYPES = ("request", "response", "notice")
+
+
+def validate_role_payload(provider, role, payload):
+    """Validate a provider's informational output against its assigned role.
+
+    This is structural validation, not fact-checking. In particular, the
+    conflict overview accepts only broad status labels and region summaries;
+    it does not accept units, targets, routes, tactics, or executable actions.
+    """
+    provider = str(provider)
+    role = str(role)
+    if provider not in PROVIDER_ROLES:
+        return False, "unknown_provider"
+    if role not in PROVIDER_ROLES[provider]:
+        return False, "role_not_assigned"
+    if not isinstance(payload, dict):
+        return False, "payload_must_be_object"
+    rule = _ROLE_PAYLOAD_RULES.get(role)
+    if rule is None:
+        return False, "missing_role_contract"
+    keys = set(payload.keys())
+    missing = [key for key in rule.get("required", ()) if key not in keys]
+    if missing:
+        return False, "missing_fields:" + ",".join(missing)
+    unknown = keys.difference(rule.get("allowed", ()))
+    if unknown:
+        return False, "unknown_fields:" + ",".join(sorted(str(k) for k in unknown))
+    for field in ("severity", "overall_status", "response_position", "category"):
+        if field in payload and field in rule:
+            if payload[field] not in rule[field]:
+                return False, "invalid_" + field
+    for field in ("component", "counterpart", "topic", "proposal_summary",
+                  "public_message", "summary", "headline", "event_id"):
+        if field in payload:
+            value = payload[field]
+            if not isinstance(value, str) or not value.strip() or len(value) > 2000:
+                return False, "invalid_" + field
+    for field in rule.get("list_fields", ()):
+        value = payload.get(field)
+        if not isinstance(value, list) or len(value) > 30:
+            return False, "invalid_" + field
+        for item in value:
+            if not isinstance(item, (str, dict)):
+                return False, "invalid_" + field + "_item"
+            if isinstance(item, str) and len(item) > 1000:
+                return False, "oversized_" + field + "_item"
+            if isinstance(item, dict) and len(item) > 12:
+                return False, "oversized_" + field + "_item"
+    return True, None
+
+
+def create_envelope(provider, role, message_type, correlation_id, content):
+    """Build a standard, role-checked message envelope for the AI mailbox."""
+    provider = str(provider)
+    role = str(role)
+    if provider not in PROVIDER_ROLES:
+        return False, "unknown_provider"
+    if role not in PROVIDER_ROLES[provider]:
+        return False, "role_not_assigned"
+    if message_type not in _ENVELOPE_TYPES:
+        return False, "invalid_message_type"
+    if not isinstance(correlation_id, str) or not correlation_id.strip():
+        return False, "correlation_id_required"
+    if len(correlation_id) > 80:
+        return False, "correlation_id_too_long"
+    valid, reason = validate_role_payload(provider, role, content)
+    if not valid:
+        return False, reason
+    return True, {
+        "provider": provider,
+        "role": role,
+        "message_type": message_type,
+        "correlation_id": correlation_id,
+        "created_at": time.time(),
+        "content": content,
+    }
+
+
+def validate_standard_envelope(envelope):
+    """Validate a complete standard envelope before it is routed or consumed."""
+    if not isinstance(envelope, dict):
+        return False, "envelope_must_be_object"
+    provider = envelope.get("provider")
+    role = envelope.get("role")
+    message_type = envelope.get("message_type")
+    correlation_id = envelope.get("correlation_id")
+    if message_type not in _ENVELOPE_TYPES:
+        return False, "invalid_message_type"
+    if not isinstance(correlation_id, str) or not correlation_id.strip():
+        return False, "correlation_id_required"
+    if len(correlation_id) > 80:
+        return False, "correlation_id_too_long"
+    return validate_role_payload(provider, role, envelope.get("content"))
