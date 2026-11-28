@@ -2917,20 +2917,42 @@ function renderGameClock() {
 function advanceGameTime(minutes) {
   if (!ST) { flash('اول بازی را شروع کن.'); return; }
   var five = el('btn5h'), day = el('btnEnd');
+  if (five && five.disabled) return;
+  if (day && day.disabled) return;
   if (five) five.disabled = true;
   if (day) day.disabled = true;
+  var finished = false;
+  function finishAdvance() {
+    if (finished) return;
+    finished = true;
+    if (five) five.disabled = false;
+    if (day) day.disabled = false;
+  }
   postJSON('api/time', { minutes: minutes }, function (r) {
-    if (r.out) flash(r.out);
-    else if (!r.ok && r.error) flash(r.error);
-    /* پاسخ api/time خودش وضعیت تازه را دارد؛ GET دوم لازم نیست. */
-    if (r && r.ok && r.state) applyLoadedState(r.state);
-    else loadState();
-    if (five) five.disabled = false;
-    if (day) day.disabled = false;
+    try {
+      if (!r || !r.ok) {
+        flash((r && r.error) || 'سرور پاسخ نامعتبر داد؛ وضعیت بازی را دوباره بارگذاری کن.');
+        loadState();
+        return;
+      }
+      if (r.out) flash(r.out);
+      /* پاسخ api/time خودش وضعیت تازه را دارد؛ GET دوم لازم نیست. */
+      if (r.state) applyLoadedState(r.state);
+      else loadState();
+    } catch (e) {
+      flash('زمان در سرور جلو رفت، اما به‌روزرسانی صفحه با خطا روبه‌رو شد: ' +
+        (e && e.message ? e.message : String(e)));
+      try { loadState(); } catch (ignored) {}
+    } finally {
+      finishAdvance();
+    }
   }, function (st, tx) {
-    flash(netErrMsg(st, tx) + ' — زمان جلو نرفت.');
-    if (five) five.disabled = false;
-    if (day) day.disabled = false;
+    try {
+      flash(netErrMsg(st, tx) + ' — پاسخ درخواست زمان دریافت نشد؛ قبل از تلاش دوباره وضعیت را بررسی کن.');
+      try { loadState(); } catch (ignored) {}
+    } finally {
+      finishAdvance();
+    }
   });
 }
 
