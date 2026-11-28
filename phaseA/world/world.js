@@ -62,6 +62,7 @@ function tradeShipModel() {
 
 var MARITIME_PORTS = {};
 var MARITIME_PORT_CANDIDATES = {}; /* چند موقعیت آبِ معتبر برای هر کشور ساحلی */
+var MARITIME_COUNTRY_ACCESS = {}; /* وضعیت دسترسی دریایی کشورها، مستقل از وجود پیمان */
 
 function maritimePointInRing(point, ring) {
   var x = point[0], y = point[1], inside = false, i, j, xi, yi, xj, yj;
@@ -98,52 +99,86 @@ function maritimeIsLand(lon, lat) {
   return false;
 }
 
-/* یافتن یک نقطه آبِ نزدیک ساحل؛ کشورهای محصور در خشکی پورت نمی‌گیرند. */
+/* استخراج نقاط بندری از مرزهای واقعی کشورها؛ کشور محصور در خشکی هیچ نقطه‌ای نمی‌گیرد. */
 function buildMaritimePorts() {
-  var result = {}, candidates = {}, i, f, polys, p, ring, k, step, v;
+  var result = {}, candidates = {}, access = {};
+  var i, f, polys, p, ring, k, stride, v, next, lat, lon, offset, dir;
   var dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
-  var offsets = [0.7, 1.0], d, o, lat, lon, list, key;
-  if (!FEATS) {
-    MARITIME_PORTS = result;
-    MARITIME_PORT_CANDIDATES = candidates;
+  var offsets = [0.25, 0.45, 0.7, 1.0];
+  var code, list, key, duplicate, q, sampleCount, maxSamples = 48;
+
+  if (!FEATS || !FEATS.length) {
+    MARITIME_PORTS = {};
+    MARITIME_PORT_CANDIDATES = {};
+    MARITIME_COUNTRY_ACCESS = {};
     return;
   }
+
   for (i = 0; i < FEATS.length; i++) {
     f = FEATS[i];
-    if (!f._fa || candidates[f._fa] || !f.geometry) continue;
+    code = f && f._fa;
+    if (!code || !f.geometry) continue;
+    if (!candidates[code]) {
+      candidates[code] = [];
+      access[code] = { coastal: false, portCount: 0 };
+    }
+    list = candidates[code];
+    if (list.length >= 6) continue;
+
     polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] :
       (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : []);
-    list = [];
-    for (p = 0; p < polys.length && list.length < 4; p++) {
-      if (!polys[p] || !polys[p][0]) continue;
+    for (p = 0; p < polys.length && list.length < 6; p++) {
+      if (!polys[p] || !polys[p][0] || polys[p][0].length < 2) continue;
       ring = polys[p][0];
-      step = Math.max(1, Math.ceil(ring.length / 18));
-      for (k = 0; k < ring.length && list.length < 4; k += step) {
+      stride = Math.max(1, Math.ceil(ring.length / maxSamples));
+      sampleCount = 0;
+
+      for (k = 0; k < ring.length && list.length < 6; k += stride) {
         v = ring[k];
-        for (o = 0; o < offsets.length && list.length < 4; o++) {
-          for (d = 0; d < dirs.length && list.length < 4; d++) {
-            lat = v[1] + dirs[d][1] * offsets[o];
-            lon = v[0] + dirs[d][0] * offsets[o] / Math.max(0.25, Math.cos(lat * Math.PI / 180));
-            if (lat < -85 || lat > 85 || lon < -180 || lon > 180) continue;
-            if (maritimeIsLand(lon, lat)) continue;
-            key = lat.toFixed(2) + ':' + lon.toFixed(2);
-            var duplicate = false, q;
-            for (q = 0; q < list.length; q++) {
-              if (list[q]._key === key) { duplicate = true; break; }
+        next = ring[(k + stride) % ring.length];
+        /* رأس و میانگین تقریبی ضلع؛ برای سواحل با رئوس کم‌تراکم */
+        for (var sample = 0; sample < 2 && list.length < 6; sample++) {
+          var sx = sample === 0 ? v[0] : (v[0] + next[0]) / 2;
+          var sy = sample === 0 ? v[1] : (v[1] + next[1]) / 2;
+          for (offset = 0; offset < offsets.length && list.length < 6; offset++) {
+            for (dir = 0; dir < dirs.length && list.length < 6; dir++) {
+              lat = sy + dirs[dir][1] * offsets[offset];
+              lon = sx + dirs[dir][0] * offsets[offset] / Math.max(0.25, Math.cos(lat * Math.PI / 180));
+              if (lat < -85 || lat > 85 || lon < -180 || lon > 180) continue;
+              if (maritimeIsLand(lon, lat)) continue;
+
+              access[code].coastal = true;
+              key = lat.toFixed(2) + ':' + lon.toFixed(2);
+              duplicate = false;
+              for (q = 0; q < list.length; q++) {
+                if (list[q]._key === key) { duplicate = true; break; }
+              }
+              if (!duplicate) list.push({ lat: lat, lon: lon, country: code, _key: key });
             }
-            if (!duplicate) list.push({ lat: lat, lon: lon, country: f._fa, _key: key });
           }
         }
       }
     }
-    if (list.length) {
-      for (var z = 0; z < list.length; z++) delete list[z]._key;
-      candidates[f._fa] = list;
-      result[f._fa] = list[0];
-    }
   }
+
+  for (code in candidates) {
+    if (!Object.prototype.hasOwnProperty.call(candidates, code)) continue;
+    list = candidates[code];
+    for (i = 0; i < list.length; i++) delete list[i]._key;
+    access[code].portCount = list.length;
+    if (list.length) result[code] = list[0];
+    else access[code].coastal = false;
+  }
+
   MARITIME_PORTS = result;
   MARITIME_PORT_CANDIDATES = candidates;
+  MARITIME_COUNTRY_ACCESS = access;
+}
+
+function maritimeCountryHasSeaAccess(countryCode) {
+  var record = MARITIME_COUNTRY_ACCESS[countryCode];
+  return !!(record && record.coastal && MARITIME_PORT_CANDIDATES[countryCode] &&
+    MARITIME_PORT_CANDIDATES[countryCode].length);
 }
 
 /* از میان موقعیت‌های ساحلی معتبر، کوتاه‌ترین اتصال مستقیمِ کاملاً آبی انتخاب می‌شود. */
