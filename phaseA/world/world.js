@@ -27,38 +27,9 @@ var TRADE_SHIPS_ENABLED = true;
 var TRADE_SHIP_DATA = [];
 var TRADE_SHIP_TIMER = null;
 var TRADE_SHIP_MAX = 12;
-/* حالت موقتِ آزمایش بصری؛ پس از تأیید خاموش می‌شود تا کشتی‌ها فقط از پیمان‌های واقعی ساخته شوند. */
-var TRADE_SHIPS_DEMO_MODE = true; /* آزمایش نهایی بصری: فقط سه کشتی باری غیرنظامی نمایشی نزدیک ایران. */
-var TRADE_SHIPS_RENDER_ENABLED = true; /* نمایش نهایی فعال؛ پس از تست می‌توان حالت نمایشی را خاموش کرد. */
-
-function tradeShipModel() {
-  var g = new THREE.Group();
-  var hullMat = new THREE.MeshPhongMaterial({ color: 0x263b52, shininess: 35 });
-  var deckMat = new THREE.MeshPhongMaterial({ color: 0x9aa8b5 });
-  var boxMats = [
-    new THREE.MeshPhongMaterial({ color: 0xd28b45 }),
-    new THREE.MeshPhongMaterial({ color: 0x4d8eaa }),
-    new THREE.MeshPhongMaterial({ color: 0x718b68 })
-  ];
-  var hull = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.32, 0.68), hullMat);
-  hull.position.y = 0;
-  g.add(hull);
-  var deck = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.58), deckMat);
-  deck.position.set(-0.08, 0.2, 0);
-  g.add(deck);
-  for (var i = 0; i < 3; i++) {
-    var cargo = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.48), boxMats[i]);
-    cargo.position.set(-0.42 + i * 0.43, 0.42, 0);
-    g.add(cargo);
-  }
-  var cabin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.38, 0.42), deckMat);
-  cabin.position.set(0.68, 0.34, 0);
-  g.add(cabin);
-  /* مدل عمداً در مقیاس بزرگ‌تر ساخته شده تا روی کره کوچک هم دیده شود. */
-  g.scale.set(4.5, 4.5, 4.5);
-  g.rotation.y = Math.PI / 2;
-  return g;
-}
+/* داده‌های تجاری حفظ می‌شوند؛ نمایش بصری تا مرحله نهایی خاموش است. */
+var TRADE_SHIPS_DEMO_MODE = false;
+var TRADE_SHIPS_RENDER_ENABLED = false;
 
 var MARITIME_PORTS = {};
 var MARITIME_PORT_CANDIDATES = {}; /* چند موقعیت آبِ معتبر برای هر کشور ساحلی */
@@ -603,7 +574,7 @@ function tradeShipUpdateVoyageState(ship, cycle) {
 function updateTradeShips() {
   if (!globe) return;
   if (!TRADE_SHIPS_ENABLED || !TRADE_SHIP_DATA.length) {
-    globe.objectsData([]);
+    if (window.ShipsLayer) { ShipsLayer.setVisible(false); if (!TRADE_SHIP_DATA.length) ShipsLayer.setShips([]); }
     return;
   }
   var now = Date.now() / 1000, i, k, d, t, pos, accepted = [];
@@ -669,24 +640,12 @@ function updateTradeShips() {
     accepted.push({ lat: d.lat, lon: d.lon });
   }
 
-  /* نمایش بصری تا پایان تکمیل زیرسیستم کشتی‌ها خاموش می‌ماند. */
-  if (!TRADE_SHIPS_RENDER_ENABLED) {
-    globe.objectsData([]);
-    return;
+  /* داده و موقعیت واقعی به ماژول مستقل داده می‌شود؛ نمایش فعلاً غیرفعال است. */
+  if (window.ShipsLayer) {
+    ShipsLayer.setShips(TRADE_SHIP_DATA);
+    ShipsLayer.setVisible(TRADE_SHIPS_RENDER_ENABLED && TRADE_SHIPS_ENABLED);
+    if (TRADE_SHIPS_RENDER_ENABLED && TRADE_SHIPS_ENABLED) ShipsLayer.update();
   }
-  var camera = globe.camera ? globe.camera() : null;
-  var cameraDistance = camera && camera.position ? camera.position.length() : 240;
-  var zoomScale = Math.max(0.8, Math.min(1.8, 240 / Math.max(1, cameraDistance)));
-  globe.objectsData(TRADE_SHIP_DATA)
-    .objectLat(function (d) { return d.lat; })
-    .objectLng(function (d) { return d.lon; })
-    .objectAltitude(0.075)
-    .objectThreeObject(function (d) {
-      if (!d.object) d.object = tradeShipModel();
-      d.object.scale.set(4.5 * zoomScale, 4.5 * zoomScale, 4.5 * zoomScale);
-      return d.object;
-    })
-    .onObjectHover(function (d) { showTradeShipInfo(d || null); });
 }
 
 function showTradeShipInfo(ship) {
@@ -828,6 +787,8 @@ function initGlobe() {
   globe.pointOfView({ lat: 27, lng: 48, altitude: 2.3 }, 0);
   globe.width(el.clientWidth);
   globe.height(el.clientHeight);
+  /* ماژول نمایش جداگانه راه‌اندازی می‌شود؛ تا مرحله نهایی مخفی می‌ماند. */
+  if (window.ShipsLayer) { ShipsLayer.init(globe, THREE); ShipsLayer.setVisible(false); }
   window.addEventListener('resize', function () {
     globe.width(el.clientWidth);
     globe.height(el.clientHeight);
