@@ -333,6 +333,7 @@ function maritimeChoosePortPair(origin, destination) {
       a = { lat: aa[i].lat, lon: aa[i].lon };
       b = { lat: bb[j].lat, lon: bb[j].lon };
       route = maritimeRouteIsClear(a, b) ? { points: [a, b], distanceKm: tradeShipDistanceKm(a, b) } : maritimeFindRoute(a, b);
+      if (route && !maritimeValidateRoute(route)) route = null;
       if (route && route.distanceKm < bestDistance) {
         bestDistance = route.distanceKm;
         best = { a: a, b: b, route: route.points, distanceKm: route.distanceKm };
@@ -354,6 +355,28 @@ function maritimeRouteIsClear(a, b) {
     pos = tradeShipPosition(a, b, t / steps);
     if (maritimeIsLand(pos.lon, pos.lat)) return false;
   }
+  return true;
+}
+
+/* اعتبارسنجی نهایی کل مسیر؛ نقاط و تمام قطعات مسیر باید روی آب باشند. */
+function maritimeValidateRoute(route) {
+  var points = route && route.points;
+  var i, point, distance = 0, segment;
+  if (!points || points.length < 2) return false;
+  for (i = 0; i < points.length; i++) {
+    point = points[i];
+    if (!point || !isFinite(point.lat) || !isFinite(point.lon)) return false;
+    if (point.lat < -85 || point.lat > 85 || point.lon < -180 || point.lon > 180) return false;
+    if (maritimeIsLand(point.lon, point.lat)) return false;
+    if (i > 0) {
+      segment = tradeShipDistanceKm(points[i - 1], point);
+      if (!isFinite(segment) || segment <= 0) return false;
+      if (!maritimeRouteIsClear(points[i - 1], point)) return false;
+      distance += segment;
+    }
+  }
+  if (!isFinite(distance) || distance <= 0) return false;
+  route.distanceKm = distance;
   return true;
 }
 
