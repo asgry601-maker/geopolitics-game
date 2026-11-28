@@ -108,6 +108,8 @@ def _conflict_overview(state, world, engine):
                 continue
             if left not in world or right not in world or left == right:
                 continue
+            if not isinstance(world.get(left), dict) or not isinstance(world.get(right), dict):
+                continue
             pair = tuple(sorted((left, right)))
             if pair in seen:
                 continue
