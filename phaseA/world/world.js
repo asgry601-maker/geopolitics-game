@@ -244,7 +244,8 @@ function maritimeGridNeighbors(grid, id) {
       p = grid.nodes[next];
       var edgeKey = grid.step + ':' + (id < next ? id + ':' + next : next + ':' + id);
       if (MARITIME_EDGE_CACHE[edgeKey] == null) {
-        maritimeCacheStore(MARITIME_EDGE_CACHE, edgeKey, maritimeRouteIsClear(n, p), 'edge', 40000);
+        /* برای یال‌های شبکه، علاوه بر آب بودن مسیر، حاشیهٔ کوچک ایمنی از ساحل هم بررسی می‌شود. */
+        maritimeCacheStore(MARITIME_EDGE_CACHE, edgeKey, maritimeRouteIsClear(n, p, 4), 'edge', 40000);
       }
       if (MARITIME_EDGE_CACHE[edgeKey]) out.push(next);
     }
@@ -360,17 +361,32 @@ function maritimeChoosePortPair(origin, destination) {
   return best;
 }
 
-function maritimeRouteIsClear(a, b) {
+/* بررسی یک حاشیهٔ کوچک پیرامون نقطه؛ فقط برای یال‌های شبکه استفاده می‌شود. */
+function maritimePointHasWaterClearance(point, clearanceKm) {
+  var latOffset = clearanceKm / 111.32;
+  var cosLat = Math.max(0.25, Math.cos(point.lat * Math.PI / 180));
+  var lonOffset = clearanceKm / (111.32 * cosLat);
+  if (maritimeIsLand(point.lon + lonOffset, point.lat)) return false;
+  if (maritimeIsLand(point.lon - lonOffset, point.lat)) return false;
+  if (maritimeIsLand(point.lon, point.lat + latOffset)) return false;
+  if (maritimeIsLand(point.lon, point.lat - latOffset)) return false;
+  return true;
+}
+
+function maritimeRouteIsClear(a, b, clearanceKm) {
   var r = Math.PI / 180, la = a.lat * r, lb = b.lat * r;
   var loa = a.lon * r, lob = b.lon * r;
   var ax = Math.cos(la) * Math.cos(loa), ay = Math.cos(la) * Math.sin(loa), az = Math.sin(la);
   var bx = Math.cos(lb) * Math.cos(lob), by = Math.cos(lb) * Math.sin(lob), bz = Math.sin(lb);
   var omega = Math.acos(Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz)));
-  /* نمونه‌برداری متراکم‌تر برای کاهش احتمال عبور مسیر از جزیره‌ها و زبانه‌های باریک خشکی. */
+  /* نمونه‌برداری متراکم برای تشخیص خشکی؛ حاشیهٔ ساحلی اختیاری است تا اتصال بندرها مسدود نشود. */
   var steps = Math.max(2, Math.ceil(omega / (0.06 * r))), t, pos;
+  var clearanceEvery = Math.max(1, Math.floor(steps / 3));
   for (t = 1; t < steps; t++) {
     pos = tradeShipPosition(a, b, t / steps);
     if (maritimeIsLand(pos.lon, pos.lat)) return false;
+    if (clearanceKm > 0 && (t % clearanceEvery === 0) &&
+        !maritimePointHasWaterClearance(pos, clearanceKm)) return false;
   }
   return true;
 }
