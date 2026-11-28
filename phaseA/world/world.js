@@ -394,21 +394,17 @@ function maritimeTradeBlocked(origin, destination) {
 }
 
 function maritimeRoutePosition(points, t) {
-  if (!points || points.length < 2) return tradeShipPosition(points[0], points[0], 0);
-  var lengths = [], total = 0, i, target, part, start;
-  for (i = 1; i < points.length; i++) {
-    lengths[i - 1] = tradeShipDistanceKm(points[i - 1], points[i]);
-    total += lengths[i - 1];
-  }
+  if (!points || points.length < 2) return points && points.length ? points[0] : { lat: 0, lon: 0 };
+  var meta = maritimePrepareRoute(points), lengths = meta.lengths, cumulative = meta.cumulative;
+  var total = meta.total, target, i, segmentStart, part;
   if (total <= 0) return points[0];
   target = Math.max(0, Math.min(1, t)) * total;
   for (i = 0; i < lengths.length; i++) {
-    if (target <= lengths[i] || i === lengths.length - 1) {
-      part = lengths[i] > 0 ? target / lengths[i] : 0;
-      start = points[i];
-      return tradeShipPosition(start, points[i + 1], Math.max(0, Math.min(1, part)));
+    if (target <= cumulative[i + 1] || i === lengths.length - 1) {
+      segmentStart = cumulative[i];
+      part = lengths[i] > 0 ? (target - segmentStart) / lengths[i] : 0;
+      return tradeShipPosition(points[i], points[i + 1], Math.max(0, Math.min(1, part)));
     }
-    target -= lengths[i];
   }
   return points[points.length - 1];
 }
@@ -458,7 +454,13 @@ function tradeShipApplyCargoManifest(ship) {
   ship.cargoTargetLoadPercent = Math.round(ratio * 100);
   ship.cargoLoadPercent = 0;
   ship.cargoAmount = 0;
-  if (ship.route && ship.route.length > 1) ship.reverseRoute = ship.route.slice().reverse();
+  if (ship.route && ship.route.length > 1) {
+    ship._routeLengthKm = maritimeRouteLengthKm(ship.route);
+    ship.reverseRoute = ship.route.slice().reverse();
+    maritimePrepareRoute(ship.reverseRoute);
+  } else {
+    ship._routeLengthKm = tradeShipDistanceKm(ship.a, ship.b);
+  }
 }
 
 function refreshTradeShips() {
@@ -524,11 +526,25 @@ function tradeShipDistanceKm(a, b) {
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h)));
 }
 
+function maritimePrepareRoute(points) {
+  var total = 0, lengths = [], cumulative = [0], i;
+  if (!points || points.length < 2) return { total: 0, lengths: lengths, cumulative: cumulative };
+  if (points._maritimeTotalKm != null && points._maritimeCumulative) {
+    return { total: points._maritimeTotalKm, lengths: points._maritimeLengths, cumulative: points._maritimeCumulative };
+  }
+  for (i = 1; i < points.length; i++) {
+    lengths[i - 1] = tradeShipDistanceKm(points[i - 1], points[i]);
+    total += lengths[i - 1];
+    cumulative[i] = total;
+  }
+  points._maritimeLengths = lengths;
+  points._maritimeCumulative = cumulative;
+  points._maritimeTotalKm = total;
+  return { total: total, lengths: lengths, cumulative: cumulative };
+}
+
 function maritimeRouteLengthKm(points) {
-  var total = 0, i;
-  if (!points || points.length < 2) return 0;
-  for (i = 1; i < points.length; i++) total += tradeShipDistanceKm(points[i - 1], points[i]);
-  return total;
+  return maritimePrepareRoute(points).total;
 }
 
 /* چرخه غیرنظامی سفر: بارگیری، رفت، تخلیه، بازگشت و انتظار در بندر. */
@@ -579,7 +595,8 @@ function updateTradeShips() {
   for (i = 0; i < TRADE_SHIP_DATA.length; i++) {
     d = TRADE_SHIP_DATA[i];
     t = ((now / d.period + d.phase) % 1 + 1) % 1;
-    routeLength = d.route && d.route.length > 1 ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b);
+    routeLength = d._routeLengthKm || (d.route && d.route.length > 1 ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b));
+    d._routeLengthKm = routeLength;
     stepT = routeLength > 0 ? safeDistanceKm / routeLength : 0;
     pos = tradeShipUpdateVoyageState(d, t);
     conflict = false;
@@ -632,7 +649,7 @@ function updateTradeShips() {
 
     d.lat = pos.lat;
     d.lon = pos.lon;
-    d.statusText = d.waiting ? 'در انتظار باز شدن مسیر' : 'در حال حرکت';
+    if (d.waiting) d.statusText = 'در انتظار باز شدن مسیر';
     accepted.push({ lat: d.lat, lon: d.lon });
   }
 
