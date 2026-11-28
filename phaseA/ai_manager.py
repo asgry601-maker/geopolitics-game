@@ -277,12 +277,24 @@ _ROLE_PAYLOAD_RULES = {
         "allowed": ("severity", "findings", "recommendations", "component"),
         "severity": ("info", "warning", "critical"),
         "list_fields": ("findings", "recommendations"),
+        "dict_fields": {
+            "findings": {
+                "allowed": ("component", "severity", "summary"),
+                "required": ("severity", "summary"),
+            },
+        },
     },
     "abstract_conflict_overview": {
         "required": ("overall_status", "summary", "regions"),
         "allowed": ("overall_status", "summary", "regions"),
         "overall_status": ("stable", "tense", "crisis", "unknown"),
         "list_fields": ("regions",),
+        "dict_fields": {
+            "regions": {
+                "allowed": ("region", "status", "intensity", "summary"),
+                "required": ("region", "status"),
+            },
+        },
     },
     "diplomacy": {
         "required": ("counterpart", "topic", "proposal_summary"),
@@ -294,6 +306,12 @@ _ROLE_PAYLOAD_RULES = {
         "required": ("event_id", "reactions"),
         "allowed": ("event_id", "reactions"),
         "list_fields": ("reactions",),
+        "dict_fields": {
+            "reactions": {
+                "allowed": ("actor", "stance", "summary"),
+                "required": ("actor", "stance"),
+            },
+        },
     },
     "news_chat": {
         "required": ("headline", "summary", "category"),
@@ -350,8 +368,34 @@ def validate_role_payload(provider, role, payload):
                 return False, "invalid_" + field + "_item"
             if isinstance(item, str) and len(item) > 1000:
                 return False, "oversized_" + field + "_item"
-            if isinstance(item, dict) and len(item) > 12:
-                return False, "oversized_" + field + "_item"
+            if isinstance(item, dict):
+                if len(item) > 12:
+                    return False, "oversized_" + field + "_item"
+                item_rule = rule.get("dict_fields", {}).get(field)
+                if item_rule is None:
+                    return False, "object_items_not_allowed_in_" + field
+                item_keys = set(item.keys())
+                item_missing = [key for key in item_rule.get("required", ())
+                                if key not in item_keys]
+                if item_missing:
+                    return False, "missing_" + field + "_item_fields"
+                item_unknown = item_keys.difference(item_rule.get("allowed", ()))
+                if item_unknown:
+                    return False, "unknown_" + field + "_item_fields"
+                for key, value in item.items():
+                    if not isinstance(value, str) or not value.strip() or len(value) > 1000:
+                        return False, "invalid_" + field + "_item_value"
+                if field == "regions":
+                    if item.get("status") not in ("stable", "tense", "crisis", "unknown"):
+                        return False, "invalid_region_status"
+                    if "intensity" in item:
+                        intensity = item.get("intensity")
+                        if isinstance(intensity, bool) or not isinstance(intensity, int) or not 0 <= intensity <= 3:
+                            return False, "invalid_region_intensity"
+                if field == "findings" and item.get("severity") not in ("info", "warning", "critical"):
+                    return False, "invalid_finding_severity"
+                if field == "reactions" and item.get("stance") not in ("supportive", "neutral", "opposed", "concerned"):
+                    return False, "invalid_reaction_stance"
     return True, None
 
 
