@@ -60,6 +60,7 @@ function tradeShipModel() {
 }
 
 var MARITIME_PORTS = {};
+var MARITIME_PORT_CANDIDATES = {}; /* چند موقعیت آبِ معتبر برای هر کشور ساحلی */
 
 function maritimePointInRing(point, ring) {
   var x = point[0], y = point[1], inside = false, i, j, xi, yi, xj, yj;
@@ -98,34 +99,70 @@ function maritimeIsLand(lon, lat) {
 
 /* یافتن یک نقطه آبِ نزدیک ساحل؛ کشورهای محصور در خشکی پورت نمی‌گیرند. */
 function buildMaritimePorts() {
-  var result = {}, i, f, rings, polys, p, ring, k, step, v, dirs, d, lat, lon, testLon, testLat;
-  dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
-  if (!FEATS) { MARITIME_PORTS = result; return; }
+  var result = {}, candidates = {}, i, f, polys, p, ring, k, step, v;
+  var dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  var offsets = [0.7, 1.0], d, o, lat, lon, list, key;
+  if (!FEATS) {
+    MARITIME_PORTS = result;
+    MARITIME_PORT_CANDIDATES = candidates;
+    return;
+  }
   for (i = 0; i < FEATS.length; i++) {
     f = FEATS[i];
-    if (!f._fa || result[f._fa] || !f.geometry) continue;
+    if (!f._fa || candidates[f._fa] || !f.geometry) continue;
     polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] :
       (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : []);
-    for (p = 0; p < polys.length && !result[f._fa]; p++) {
-      rings = polys[p];
-      if (!rings.length) continue;
-      ring = rings[0];
-      step = Math.max(1, Math.ceil(ring.length / 24));
-      for (k = 0; k < ring.length && !result[f._fa]; k += step) {
+    list = [];
+    for (p = 0; p < polys.length && list.length < 4; p++) {
+      if (!polys[p] || !polys[p][0]) continue;
+      ring = polys[p][0];
+      step = Math.max(1, Math.ceil(ring.length / 18));
+      for (k = 0; k < ring.length && list.length < 4; k += step) {
         v = ring[k];
-        for (d = 0; d < dirs.length; d++) {
-          lat = v[1] + dirs[d][1] * 0.65;
-          lon = v[0] + dirs[d][0] * 0.65 / Math.max(0.25, Math.cos(lat * Math.PI / 180));
-          if (lat < -85 || lat > 85 || lon < -180 || lon > 180) continue;
-          if (!maritimeIsLand(lon, lat)) {
-            result[f._fa] = { lat: lat, lon: lon, country: f._fa };
-            break;
+        for (o = 0; o < offsets.length && list.length < 4; o++) {
+          for (d = 0; d < dirs.length && list.length < 4; d++) {
+            lat = v[1] + dirs[d][1] * offsets[o];
+            lon = v[0] + dirs[d][0] * offsets[o] / Math.max(0.25, Math.cos(lat * Math.PI / 180));
+            if (lat < -85 || lat > 85 || lon < -180 || lon > 180) continue;
+            if (maritimeIsLand(lon, lat)) continue;
+            key = lat.toFixed(2) + ':' + lon.toFixed(2);
+            var duplicate = false, q;
+            for (q = 0; q < list.length; q++) {
+              if (list[q]._key === key) { duplicate = true; break; }
+            }
+            if (!duplicate) list.push({ lat: lat, lon: lon, country: f._fa, _key: key });
           }
         }
       }
     }
+    if (list.length) {
+      for (var z = 0; z < list.length; z++) delete list[z]._key;
+      candidates[f._fa] = list;
+      result[f._fa] = list[0];
+    }
   }
   MARITIME_PORTS = result;
+  MARITIME_PORT_CANDIDATES = candidates;
+}
+
+/* از میان موقعیت‌های ساحلی معتبر، کوتاه‌ترین اتصال مستقیمِ کاملاً آبی انتخاب می‌شود. */
+function maritimeChoosePortPair(origin, destination) {
+  var aa = MARITIME_PORT_CANDIDATES[origin] || (MARITIME_PORTS[origin] ? [MARITIME_PORTS[origin]] : []);
+  var bb = MARITIME_PORT_CANDIDATES[destination] || (MARITIME_PORTS[destination] ? [MARITIME_PORTS[destination]] : []);
+  var best = null, bestDistance = Infinity, i, j, a, b, distance;
+  for (i = 0; i < aa.length; i++) {
+    for (j = 0; j < bb.length; j++) {
+      a = { lat: aa[i].lat, lon: aa[i].lon };
+      b = { lat: bb[j].lat, lon: bb[j].lon };
+      if (!maritimeRouteIsClear(a, b)) continue;
+      distance = tradeShipDistanceKm(a, b);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { a: a, b: b, distanceKm: distance };
+      }
+    }
+  }
+  return best;
 }
 
 function maritimeRouteIsClear(a, b) {
@@ -197,12 +234,10 @@ function refreshTradeShips() {
       if (members.length < 2) continue;
       for (j = 1; j < members.length && next.length < TRADE_SHIP_MAX; j++) {
         if (maritimeTradeBlocked(members[0], members[j])) continue;
-        pa = MARITIME_PORTS[members[0]];
-        pb = MARITIME_PORTS[members[j]];
-        if (!pa || !pb) continue; /* کشور محصور در خشکی یا فاقد ساحل شناسایی‌شده */
-        a = { lat: pa.lat, lon: pa.lon };
-        b = { lat: pb.lat, lon: pb.lon };
-        if (!maritimeRouteIsClear(a, b)) continue; /* فعلاً فقط مسیر مستقیمِ کاملاً آبی */
+        var portPair = maritimeChoosePortPair(members[0], members[j]);
+        if (!portPair) continue; /* کشور محصور در خشکی یا بدون اتصال مستقیمِ آبی */
+        a = portPair.a;
+        b = portPair.b;
         next.push({ id: String(pacts[i].id || i) + '-out-' + j, a: a, b: b, origin: members[0], destination: members[j], cargo: 'کالای عمومی', statusText: 'در حال حرکت', phase: (i * 0.17 + j * 0.11) % 1, period: 105 });
         if (next.length < TRADE_SHIP_MAX) {
           next.push({ id: String(pacts[i].id || i) + '-back-' + j, a: b, b: a, origin: members[j], destination: members[0], cargo: 'کالای عمومی', statusText: 'در حال حرکت', phase: (i * 0.23 + j * 0.19 + 0.5) % 1, period: 125 });
