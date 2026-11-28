@@ -383,6 +383,8 @@ def validate_role_payload(provider, role, payload):
                 if item_unknown:
                     return False, "unknown_" + field + "_item_fields"
                 for key, value in item.items():
+                    if key == "intensity" and field == "regions":
+                        continue
                     if not isinstance(value, str) or not value.strip() or len(value) > 1000:
                         return False, "invalid_" + field + "_item_value"
                 if field == "regions":
