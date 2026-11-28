@@ -92,7 +92,8 @@ function maritimePointInFeature(lon, lat, feature) {
 
 function maritimeIsLand(lon, lat) {
   var i;
-  if (!FEATS) return true;
+  /* تا زمانی که داده جغرافیایی آماده نشده، هیچ نقطه‌ای را آب فرض نمی‌کنیم. */
+  if (!FEATS || !FEATS.length) return true;
   for (i = 0; i < FEATS.length; i++) {
     if (maritimePointInFeature(lon, lat, FEATS[i])) return true;
   }
@@ -480,7 +481,7 @@ function tradeShipApplyCargoManifest(ship) {
 
 function refreshTradeShips() {
   if (!globe) return;
-  var next = [], pacts = (ST && ST.pact_records) || [], i, j, members, a, b, pa, pb;
+  var next = [], pacts = (ST && ST.pact_records) || [], i, j, members, a, b, pa, pb, demoRoute;
   if (TRADE_SHIPS_ENABLED && TRADE_SHIPS_DEMO_MODE) {
     /* کشتی‌های نمایشی نزدیک ایران؛ در این مرحله فقط برای مشاهده مدل و ارتفاع از سطح کره‌اند. */
     var demoShips = [
@@ -606,13 +607,15 @@ function updateTradeShips() {
     return;
   }
   var now = Date.now() / 1000, i, k, d, t, pos, accepted = [];
-  var safeDistanceKm = 65, routeLength, stepT, attempt, conflict, candidate, oldPos;
+  var safeDistanceKm = 65, routeLength, stepT, cycleStep, attempt, conflict, candidate, oldPos;
   for (i = 0; i < TRADE_SHIP_DATA.length; i++) {
     d = TRADE_SHIP_DATA[i];
     t = ((now / d.period + d.phase) % 1 + 1) % 1;
     routeLength = d._routeLengthKm || (d.route && d.route.length > 1 ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b));
     d._routeLengthKm = routeLength;
     stepT = routeLength > 0 ? safeDistanceKm / routeLength : 0;
+    /* بخش رفت و برگشت هرکدام ۳۵٪ چرخه‌اند؛ تبدیل فاصله مسیر به گام چرخه */
+    cycleStep = stepT * 0.35;
     pos = tradeShipUpdateVoyageState(d, t);
     conflict = false;
 
@@ -626,9 +629,7 @@ function updateTradeShips() {
     /* اگر مسیر با کشتی دیگری تداخل داشت، کشتی عقب‌تر در مسیر مکث می‌کند. */
     if (conflict) {
       for (attempt = 1; attempt <= 8; attempt++) {
-        candidate = d.route && d.route.length > 1
-          ? maritimeRoutePosition(d.route, Math.max(0, t - stepT * attempt))
-          : tradeShipPosition(d.a, d.b, Math.max(0, t - stepT * attempt));
+        candidate = tradeShipUpdateVoyageState(d, Math.max(0, t - cycleStep * attempt));
         conflict = false;
         for (k = 0; k < accepted.length; k++) {
           if (tradeShipDistanceKm(candidate, accepted[k]) < safeDistanceKm) {
