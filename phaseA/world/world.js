@@ -148,6 +148,7 @@ function buildMaritimePorts() {
 /* از میان موقعیت‌های ساحلی معتبر، کوتاه‌ترین اتصال مستقیمِ کاملاً آبی انتخاب می‌شود. */
 var MARITIME_GRID = null;
 var MARITIME_ROUTE_CACHE = {};
+var MARITIME_EDGE_CACHE = {};
 
 function maritimeBuildGrid() {
   if (MARITIME_GRID) return MARITIME_GRID;
@@ -203,7 +204,11 @@ function maritimeGridNeighbors(grid, id) {
       next = row * grid.cols + col;
       if (!grid.water[next]) continue;
       p = grid.nodes[next];
-      if (maritimeRouteIsClear(n, p)) out.push(next);
+      var edgeKey = id < next ? id + ':' + next : next + ':' + id;
+      if (MARITIME_EDGE_CACHE[edgeKey] == null) {
+        MARITIME_EDGE_CACHE[edgeKey] = maritimeRouteIsClear(n, p);
+      }
+      if (MARITIME_EDGE_CACHE[edgeKey]) out.push(next);
     }
   }
   return out;
