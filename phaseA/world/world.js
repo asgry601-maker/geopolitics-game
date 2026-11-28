@@ -175,6 +175,15 @@ function maritimeCacheStore(cache, key, value, bucket, limit) {
   return value;
 }
 
+function maritimeReleaseFineGrid(grid) {
+  /* شبکه دقیق فقط برای همان جست‌وجوی دشوار لازم است؛ نقاط مسیر مستقل باقی می‌مانند. */
+  if (!grid || grid.step !== 1.25 || MARITIME_FINE_GRID !== grid) return;
+  grid.neighborCache = [];
+  grid.water = [];
+  grid.nodes = [];
+  MARITIME_FINE_GRID = null;
+}
+
 function maritimeBuildGrid(step) {
   step = step || 2.5;
   if (step === 1.25 && MARITIME_FINE_GRID) return MARITIME_FINE_GRID;
@@ -318,7 +327,9 @@ function maritimeFindRoute(a, b) {
   /* ابتدا شبکه سبک ۲٫۵ درجه؛ فقط اگر راهی پیدا نشد، شبکه دقیق‌تر ۱٫۲۵ درجه ساخته می‌شود. */
   var route = searchGrid(maritimeBuildGrid(2.5));
   if (route && maritimeValidateRoute(route)) return route;
-  route = searchGrid(maritimeBuildGrid(1.25));
+  var fineGrid = maritimeBuildGrid(1.25);
+  route = searchGrid(fineGrid);
+  maritimeReleaseFineGrid(fineGrid);
   return route && maritimeValidateRoute(route) ? route : null;
 }
 
