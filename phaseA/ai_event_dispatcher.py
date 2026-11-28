@@ -10,6 +10,7 @@ from collections import deque
 
 _LOCK = threading.RLock()
 _LIMIT = 300
+_SEEN_LIMIT = 2000
 _TTL_SECONDS = 24 * 60 * 60
 _QUEUE = deque(maxlen=_LIMIT)
 _SEEN = {}
@@ -78,9 +79,16 @@ def dispatch_state_events(state):
                 if key in _SEEN:
                     duplicates += 1
                     continue
+                if len(_QUEUE) >= _LIMIT:
+                    dropped = _QUEUE.popleft()
+                    _SEEN.pop(dropped.get("dedupe_key"), None)
                 _SEEN[key] = now
+                while len(_SEEN) > _SEEN_LIMIT:
+                    oldest_key = next(iter(_SEEN))
+                    _SEEN.pop(oldest_key, None)
                 _SEQUENCE += 1
                 _QUEUE.append({
+                    "dedupe_key": key,
                     "dispatch_id": "EVT-%08d" % _SEQUENCE,
                     "provider": "deepseek",
                     "role": role,
