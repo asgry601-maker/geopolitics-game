@@ -65,6 +65,7 @@ if ENGINE_DIR is None:
 sys.path.insert(0, ENGINE_DIR)
 
 import geopolitics as G  # noqa: E402  (پس از اضافه شدن مسیر)
+import ai_manager as AI_MANAGER  # noqa: E402  (مدیر مرکزی هوش مصنوعی)
 
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
@@ -441,7 +442,18 @@ class Handler(BaseHTTPRequestHandler):
     def _do_get(self):
         u = urlparse(self.path)
         path = u.path.lstrip("/")
-        if path == "api/state":
+        if path == "api/ai/health":
+            # فقط فراداده سلامت؛ هیچ کلید، prompt یا پاسخ خامی منتشر نمی‌شود.
+            self._json(AI_MANAGER.health_snapshot())
+        elif path == "api/ai/events":
+            query = parse_qs(u.query)
+            try:
+                limit = int((query.get("limit") or ["50"])[0])
+            except (TypeError, ValueError):
+                limit = 50
+            limit = max(0, min(100, limit))
+            self._json(dict(ok=True, events=AI_MANAGER.recent_events(limit)))
+        elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
             self._json(dict(ok=True, activation=G.EVENT_TRIGGER_ACTIVATION,
