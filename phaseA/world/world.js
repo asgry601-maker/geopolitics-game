@@ -285,12 +285,20 @@ function maritimeFindRoute(a, b) {
     var goals = maritimeNearestGridNodes(b, grid);
     var goalMap = {}, i, start, goal, open = [], g = {}, came = {}, closed = {};
     var current, neighbors, j, nid, tentative, h, routeIds = [], cursor, route, total = 0;
+    function estimateToGoal(node) {
+      var best = Infinity, k, distance;
+      for (k = 0; k < goals.length; k++) {
+        distance = tradeShipDistanceKm(node, grid.nodes[goals[k].id]);
+        if (distance < best) best = distance;
+      }
+      return best;
+    }
     if (!starts.length || !goals.length) return null;
     for (i = 0; i < goals.length; i++) goalMap[goals[i].id] = true;
     for (i = 0; i < starts.length; i++) {
       start = starts[i].id;
       g[start] = starts[i].distance;
-      h = tradeShipDistanceKm(grid.nodes[start], b);
+      h = estimateToGoal(grid.nodes[start]);
       maritimeHeapPush(open, { id: start, f: g[start] + h });
     }
     goal = null;
@@ -307,7 +315,7 @@ function maritimeFindRoute(a, b) {
         if (g[nid] == null || tentative < g[nid]) {
           came[nid] = current;
           g[nid] = tentative;
-          h = tradeShipDistanceKm(grid.nodes[nid], b);
+          h = estimateToGoal(grid.nodes[nid]);
           maritimeHeapPush(open, { id: nid, f: tentative + h });
         }
       }
