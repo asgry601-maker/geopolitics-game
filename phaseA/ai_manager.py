@@ -459,3 +459,239 @@ def role_contracts():
             if field in rule:
                 result[role][field + "_values"] = list(rule[field])
     return result
+
+
+# Request lifecycle registry. This tracks work independently from mailbox
+# delivery, so requests can be audited even after a mailbox item is acknowledged.
+import uuid as _uuid
+
+_REQUEST_LIMIT = 200
+_REQUEST_TTL_SECONDS = 1800
+_REQUESTS = {}
+
+
+def _expire_requests_locked(now):
+    cutoff = now - _REQUEST_TTL_SECONDS
+    expired = []
+    for request_id, request in list(_REQUESTS.items()):
+        if request.get("created_at", 0) < cutoff:
+            expired.append(request_id)
+    for request_id in expired:
+        _REQUESTS.pop(request_id, None)
+    return len(expired)
+
+
+def create_workflow_request(sender, sender_role, recipient, recipient_role,
+                            request_payload, timeout_seconds=180):
+    """Create a tracked provider request and enqueue its delivery atomically.
+
+    The request is a coordination envelope only. The eventual provider output
+    must pass its role contract before it is stored as a response.
+    """
+    sender = str(sender)
+    recipient = str(recipient)
+    sender_role = str(sender_role)
+    recipient_role = str(recipient_role)
+    if sender not in PROVIDER_ROLES or recipient not in PROVIDER_ROLES:
+        return False, "unknown_provider"
+    if sender_role not in PROVIDER_ROLES[sender]:
+        return False, "sender_role_not_allowed"
+    if recipient_role not in PROVIDER_ROLES[recipient]:
+        return False, "recipient_role_not_allowed"
+    if not isinstance(request_payload, (dict, list, str)):
+        return False, "invalid_request_payload"
+    try:
+        import json
+        encoded = json.dumps(request_payload, ensure_ascii=False,
+                             separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False, "request_not_json_serializable"
+    if len(encoded.encode("utf-8")) > _MESSAGE_MAX_BYTES:
+        return False, "request_too_large"
+    try:
+        timeout = max(15, min(int(timeout_seconds), 900))
+    except (TypeError, ValueError):
+        timeout = 180
+
+    now = time.time()
+    request_id = _uuid.uuid4().hex
+    correlation_id = request_id
+    message = {
+        "id": _uuid.uuid4().hex,
+        "sender": sender,
+        "sender_role": sender_role,
+        "recipient": recipient,
+        "recipient_role": recipient_role,
+        "correlation_id": correlation_id,
+        "created_at": now,
+        "status": "pending",
+        "content": {
+            "request_id": request_id,
+            "request": request_payload,
+            "expected_response_role": recipient_role,
+        },
+    }
+    if len(encoded.encode("utf-8")) + 200 > _MESSAGE_MAX_BYTES:
+        return False, "request_too_large"
+    request = {
+        "request_id": request_id,
+        "correlation_id": correlation_id,
+        "sender": sender,
+        "sender_role": sender_role,
+        "recipient": recipient,
+        "recipient_role": recipient_role,
+        "status": "queued",
+        "created_at": now,
+        "updated_at": now,
+        "deadline": now + timeout,
+        "error": None,
+        "response": None,
+        "mailbox_message_id": message["id"],
+    }
+    with _LOCK:
+        _expire_requests_locked(now)
+        cutoff = now - _MESSAGE_TTL_SECONDS
+        while _MESSAGES and _MESSAGES[0].get("created_at", 0) < cutoff:
+            _MESSAGES.popleft()
+        if len(_REQUESTS) >= _REQUEST_LIMIT:
+            oldest = min(_REQUESTS.items(),
+                         key=lambda item: item[1].get("created_at", now))[0]
+            _REQUESTS.pop(oldest, None)
+        if len(_MESSAGES) >= _MESSAGE_LIMIT:
+            return False, "mailbox_full"
+        _REQUESTS[request_id] = request
+        _MESSAGES.append(message)
+    _record_event("ai_request_queued", sender,
+                  "%s -> %s" % (sender_role, recipient_role))
+    return True, dict(request)
+
+
+def mark_workflow_processing(provider, request_id):
+    """Mark a queued request as being handled by its assigned recipient."""
+    provider = str(provider)
+    now = time.time()
+    with _LOCK:
+        _expire_requests_locked(now)
+        request = _REQUESTS.get(str(request_id))
+        if request is None:
+            return False, "request_not_found"
+        if request.get("recipient") != provider:
+            return False, "recipient_mismatch"
+        if request.get("status") != "queued":
+            return False, "invalid_status_transition"
+        if now > request.get("deadline", 0):
+            request["status"] = "expired"
+            request["updated_at"] = now
+            return False, "request_expired"
+        request["status"] = "processing"
+        request["updated_at"] = now
+    _record_event("ai_request_processing", provider, str(request_id))
+    return True, None
+
+
+def submit_workflow_response(provider, role, correlation_id, payload):
+    """Accept a response only from the expected provider/role and schema."""
+    provider = str(provider)
+    role = str(role)
+    correlation_id = str(correlation_id)
+    now = time.time()
+    with _LOCK:
+        _expire_requests_locked(now)
+        request = None
+        for item in _REQUESTS.values():
+            if item.get("correlation_id") == correlation_id:
+                request = item
+                break
+        if request is None:
+            return False, "request_not_found"
+        if request.get("recipient") != provider:
+            return False, "provider_mismatch"
+        if request.get("recipient_role") != role:
+            return False, "role_mismatch"
+        if request.get("status") not in ("queued", "processing"):
+            return False, "invalid_status_transition"
+        if now > request.get("deadline", 0):
+            request["status"] = "expired"
+            request["updated_at"] = now
+            return False, "request_expired"
+        valid, reason = validate_role_payload(provider, role, payload)
+        if not valid:
+            request["status"] = "failed"
+            request["error"] = "invalid_response:" + str(reason)
+            request["updated_at"] = now
+            _record_event("ai_response_rejected", provider, reason)
+            return False, reason
+        request["response"] = payload
+        request["status"] = "completed"
+        request["updated_at"] = now
+    _record_event("ai_response_accepted", provider,
+                  "%s:%s" % (role, correlation_id[:24]))
+    return True, dict(request)
+
+
+def fail_workflow_request(provider, request_id, error, retryable=False):
+    """Close a request with a bounded diagnostic reason, never raw content."""
+    provider = str(provider)
+    now = time.time()
+    with _LOCK:
+        _expire_requests_locked(now)
+        request = _REQUESTS.get(str(request_id))
+        if request is None:
+            return False, "request_not_found"
+        if provider not in (request.get("sender"), request.get("recipient")):
+            return False, "provider_mismatch"
+        if request.get("status") in ("completed", "failed", "expired"):
+            return False, "request_already_closed"
+        request["status"] = "queued" if retryable else "failed"
+        request["error"] = str(error)[:160]
+        request["updated_at"] = now
+    _record_event("ai_request_retry" if retryable else "ai_request_failed",
+                  provider, str(error)[:120])
+    return True, None
+
+
+def get_workflow_request(request_id):
+    """Return a defensive copy of one tracked request."""
+    now = time.time()
+    with _LOCK:
+        _expire_requests_locked(now)
+        request = _REQUESTS.get(str(request_id))
+        return dict(request) if request is not None else None
+
+
+def workflow_snapshot(limit=50):
+    """Return recent request metadata, excluding request and response bodies."""
+    try:
+        count = max(0, min(int(limit), 100))
+    except (TypeError, ValueError):
+        count = 50
+    now = time.time()
+    with _LOCK:
+        _expire_requests_locked(now)
+        items = sorted(_REQUESTS.values(),
+                       key=lambda item: item.get("created_at", 0),
+                       reverse=True)[:count]
+        public = []
+        for item in items:
+            public.append({
+                "request_id": item.get("request_id"),
+                "correlation_id": item.get("correlation_id"),
+                "sender": item.get("sender"),
+                "sender_role": item.get("sender_role"),
+                "recipient": item.get("recipient"),
+                "recipient_role": item.get("recipient_role"),
+                "status": item.get("status"),
+                "created_at": item.get("created_at"),
+                "updated_at": item.get("updated_at"),
+                "deadline": item.get("deadline"),
+                "error": item.get("error"),
+            })
+        counts = {}
+        for status in ("queued", "processing", "completed", "failed", "expired"):
+            counts[status] = sum(
+                1 for item in _REQUESTS.values()
+                if item.get("status") == status
+            )
+    return {"active_requests": len(_REQUESTS), "counts": counts,
+            "requests": public, "max_requests": _REQUEST_LIMIT,
+            "ttl_seconds": _REQUEST_TTL_SECONDS}
