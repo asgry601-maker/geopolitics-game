@@ -436,6 +436,28 @@ function tradeShipPosition(a, b, t) {
   };
 }
 
+/* اطلاعات بار غیرنظامی؛ داده‌ها بر اساس شناسه کشتی ثابت می‌مانند. */
+function tradeShipApplyCargoManifest(ship) {
+  if (!ship) return;
+  var cargoTypes = [
+    { name: 'مواد غذایی', unit: 'تن' },
+    { name: 'کالاهای صنعتی', unit: 'تن' },
+    { name: 'مواد اولیه', unit: 'تن' },
+    { name: 'محصولات کشاورزی', unit: 'تن' },
+    { name: 'لوازم مصرفی', unit: 'تن' }
+  ];
+  var seed = String(ship.id || 'trade-ship'), hash = 0, i, type, capacity, ratio;
+  for (i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  type = cargoTypes[hash % cargoTypes.length];
+  capacity = 8000 + (hash % 13) * 2000;
+  ratio = 0.55 + ((hash >>> 8) % 38) / 100;
+  ship.cargo = type.name;
+  ship.cargoUnit = type.unit;
+  ship.cargoCapacity = capacity;
+  ship.cargoAmount = Math.round(capacity * ratio);
+  ship.cargoLoadPercent = Math.round(ratio * 100);
+}
+
 function refreshTradeShips() {
   if (!globe) return;
   var next = [], pacts = (ST && ST.pact_records) || [], i, j, members, a, b, pa, pb;
@@ -487,6 +509,7 @@ function refreshTradeShips() {
       }
     }
   }
+  for (i = 0; i < next.length; i++) tradeShipApplyCargoManifest(next[i]);
   TRADE_SHIP_DATA = next;
   updateTradeShips();
 }
@@ -606,7 +629,10 @@ function showTradeShipInfo(ship) {
   box.textContent = '🚢 کشتی تجاری' + (ship.demo ? ' — نسخه آزمایشی بصری' : '') +
     '\nمبدأ: ' + origin + '\nمقصد: ' + destination +
     '\nوضعیت: ' + (ship.statusText || 'در حال حرکت') +
-    '\nبار: ' + (ship.cargo || 'کالای عمومی');
+    '\nنوع محموله: ' + (ship.cargo || 'کالای عمومی') +
+    '\nمقدار بار: ' + (ship.cargoAmount || 0).toLocaleString('en-US') + ' ' + (ship.cargoUnit || 'تن') +
+    '\nظرفیت کشتی: ' + (ship.cargoCapacity || 0).toLocaleString('en-US') + ' ' + (ship.cargoUnit || 'تن') +
+    '\nظرفیت پرشده: ' + (ship.cargoLoadPercent || 0) + '٪';
   box.style.display = 'block';
 }
 
