@@ -17,6 +17,12 @@ _LOCK = threading.RLock()
 _EVENT_LIMIT = 200
 _EVENTS = deque(maxlen=_EVENT_LIMIT)
 
+# In-memory inter-provider mailbox. Messages expire by age and are bounded.
+_MESSAGE_LIMIT = 300
+_MESSAGE_MAX_BYTES = 16384
+_MESSAGE_TTL_SECONDS = 600
+_MESSAGES = deque(maxlen=_MESSAGE_LIMIT)
+
 # Role ownership is explicit and centralized. The Gemini role is limited to
 # abstract, non-operational conflict-state summaries for the game's UI.
 PROVIDER_ROLES = {
@@ -132,8 +138,117 @@ def health_snapshot():
         ),
         "providers": provider_status(),
         "event_count": len(recent_events(_EVENT_LIMIT)),
+        "mailbox": mailbox_snapshot(),
         "network_adapters_enabled": False,
     }
+
+
+
+def enqueue_message(sender, sender_role, recipient, recipient_role,
+                    content, correlation_id=None):
+    """Queue a bounded message between providers with explicit role checks.
+
+    This is an in-process mailbox only; it performs no network request and
+    cannot mutate game state. A future adapter must separately validate any
+    proposed game action before it reaches the engine.
+    """
+    sender = str(sender)
+    recipient = str(recipient)
+    sender_role = str(sender_role)
+    recipient_role = str(recipient_role)
+    if sender not in PROVIDER_ROLES or recipient not in PROVIDER_ROLES:
+        return False, "unknown_provider"
+    if sender_role not in PROVIDER_ROLES[sender]:
+        return False, "sender_role_not_allowed"
+    if recipient_role not in PROVIDER_ROLES[recipient]:
+        return False, "recipient_role_not_allowed"
+    try:
+        import json
+        encoded = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False, "content_not_json_serializable"
+    if not isinstance(content, (dict, list, str)):
+        return False, "invalid_content"
+    if len(encoded.encode("utf-8")) > _MESSAGE_MAX_BYTES:
+        return False, "message_too_large"
+
+    now = time.time()
+    message = {
+        "id": "%s-%s" % (int(now * 1000), str(int(now * 1000000) % 1000000)),
+        "sender": sender,
+        "sender_role": sender_role,
+        "recipient": recipient,
+        "recipient_role": recipient_role,
+        "correlation_id": str(correlation_id)[:80] if correlation_id else None,
+        "created_at": now,
+        "status": "pending",
+        "content": content,
+    }
+    with _LOCK:
+        cutoff = now - _MESSAGE_TTL_SECONDS
+        while _MESSAGES and _MESSAGES[0].get("created_at", 0) < cutoff:
+            _MESSAGES.popleft()
+        _MESSAGES.append(message)
+    _record_event("inter_ai_message_queued", sender,
+                  "%s -> %s" % (sender_role, recipient_role))
+    return True, dict(message)
+
+
+def poll_messages(recipient, limit=10):
+    """Fetch pending messages addressed to a provider; mark them received."""
+    recipient = str(recipient)
+    if recipient not in PROVIDER_ROLES:
+        return []
+    try:
+        count = max(1, min(int(limit), 30))
+    except (TypeError, ValueError):
+        count = 10
+    now = time.time()
+    cutoff = now - _MESSAGE_TTL_SECONDS
+    results = []
+    with _LOCK:
+        for message in _MESSAGES:
+            if message.get("created_at", 0) < cutoff:
+                continue
+            if message.get("recipient") == recipient and message.get("status") == "pending":
+                message["status"] = "received"
+                results.append(dict(message))
+                if len(results) >= count:
+                    break
+    return results
+
+
+def acknowledge_message(recipient, message_id, status="processed"):
+    """Acknowledge only messages owned by the receiving provider."""
+    recipient = str(recipient)
+    if recipient not in PROVIDER_ROLES:
+        return False
+    if status not in ("processed", "rejected"):
+        return False
+    with _LOCK:
+        for message in _MESSAGES:
+            if (message.get("id") == str(message_id)
+                    and message.get("recipient") == recipient
+                    and message.get("status") == "received"):
+                message["status"] = status
+                _record_event("inter_ai_message_" + status, recipient,
+                              message.get("sender"))
+                return True
+    return False
+
+
+def mailbox_snapshot():
+    """Return counts only; message contents are never included in health data."""
+    now = time.time()
+    cutoff = now - _MESSAGE_TTL_SECONDS
+    with _LOCK:
+        active = [m for m in _MESSAGES if m.get("created_at", 0) >= cutoff]
+    counts = {}
+    for status in ("pending", "received", "processed", "rejected"):
+        counts[status] = sum(1 for item in active if item.get("status") == status)
+    return {"active_messages": len(active), "counts": counts,
+            "max_messages": _MESSAGE_LIMIT,
+            "message_ttl_seconds": _MESSAGE_TTL_SECONDS}
 
 
 def validate_envelope(envelope):
