@@ -455,7 +455,10 @@ function tradeShipApplyCargoManifest(ship) {
   ship.cargoUnit = type.unit;
   ship.cargoCapacity = capacity;
   ship.cargoAmount = Math.round(capacity * ratio);
-  ship.cargoLoadPercent = Math.round(ratio * 100);
+  ship.cargoTargetLoadPercent = Math.round(ratio * 100);
+  ship.cargoLoadPercent = 0;
+  ship.cargoAmount = 0;
+  if (ship.route && ship.route.length > 1) ship.reverseRoute = ship.route.slice().reverse();
 }
 
 function refreshTradeShips() {
@@ -528,6 +531,42 @@ function maritimeRouteLengthKm(points) {
   return total;
 }
 
+/* چرخه غیرنظامی سفر: بارگیری، رفت، تخلیه، بازگشت و انتظار در بندر. */
+function tradeShipUpdateVoyageState(ship, cycle) {
+  var loadTarget = ship.cargoTargetLoadPercent || ship.cargoLoadPercent || 0;
+  var loadNow = 0, route = ship.route, reverse = ship.reverseRoute, pos, phase;
+  if (cycle < 0.10) {
+    phase = cycle / 0.10;
+    loadNow = Math.round(loadTarget * phase);
+    ship.statusText = 'در حال بارگیری در مبدأ';
+    pos = ship.a;
+  } else if (cycle < 0.45) {
+    phase = (cycle - 0.10) / 0.35;
+    loadNow = loadTarget;
+    ship.statusText = 'در مسیر مقصد';
+    pos = route && route.length > 1 ? maritimeRoutePosition(route, phase) : tradeShipPosition(ship.a, ship.b, phase);
+  } else if (cycle < 0.55) {
+    phase = (cycle - 0.45) / 0.10;
+    loadNow = Math.round(loadTarget * (1 - phase));
+    ship.statusText = 'در حال تخلیه محموله';
+    pos = ship.b;
+  } else if (cycle < 0.90) {
+    phase = (cycle - 0.55) / 0.35;
+    loadNow = 0;
+    ship.statusText = 'در مسیر بازگشت';
+    pos = reverse && reverse.length > 1
+      ? maritimeRoutePosition(reverse, phase)
+      : tradeShipPosition(ship.b, ship.a, phase);
+  } else {
+    loadNow = 0;
+    ship.statusText = 'در انتظار بارگیری در مبدأ';
+    pos = ship.a;
+  }
+  ship.cargoLoadPercent = loadNow;
+  ship.cargoAmount = Math.round((ship.cargoCapacity || 0) * loadNow / 100);
+  return pos;
+}
+
 /* مدیریت ترافیک کشتی‌های تجاری: هر کشتی جایگاهش را با کشتی‌های پذیرفته‌شده قبلی می‌سنجد. */
 function updateTradeShips() {
   if (!globe) return;
@@ -542,7 +581,7 @@ function updateTradeShips() {
     t = ((now / d.period + d.phase) % 1 + 1) % 1;
     routeLength = d.route && d.route.length > 1 ? maritimeRouteLengthKm(d.route) : tradeShipDistanceKm(d.a, d.b);
     stepT = routeLength > 0 ? safeDistanceKm / routeLength : 0;
-    pos = d.route && d.route.length > 1 ? maritimeRoutePosition(d.route, t) : tradeShipPosition(d.a, d.b, t);
+    pos = tradeShipUpdateVoyageState(d, t);
     conflict = false;
 
     for (k = 0; k < accepted.length; k++) {
