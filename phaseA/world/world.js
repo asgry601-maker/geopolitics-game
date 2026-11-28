@@ -153,7 +153,7 @@ var MARITIME_EDGE_CACHE = {};
 
 function maritimeBuildGrid() {
   if (MARITIME_GRID) return MARITIME_GRID;
-  var grid = { step: 5, rows: 33, cols: 72, nodes: [], water: [] };
+  var grid = { step: 2.5, rows: 65, cols: 144, nodes: [], water: [] };
   var row, col, lat, lon, id;
   for (row = 0; row < grid.rows; row++) {
     lat = -80 + row * grid.step;
@@ -221,12 +221,14 @@ function maritimeNearestGridNodes(point, grid) {
     if (!grid.water[i]) continue;
     n = grid.nodes[i];
     d = tradeShipDistanceKm(point, n);
-    if (d <= 900 && maritimeRouteIsClear(point, n)) found.push({ id: i, distance: d });
+    if (d <= 1200 && maritimeRouteIsClear(point, n)) found.push({ id: i, distance: d });
   }
   found.sort(function (a, b) { return a.distance - b.distance; });
-  return found.slice(0, 5);
+  return found.slice(0, 8);
 }
 
+/* دقت شبکه افزایش یافته تا آبراهه‌های باریک‌تر شانس اتصال داشته باشند.
+   انتخاب چند گره نزدیک‌تر نیز از گیر کردن مسیر به یک گره ساحلی نامناسب جلوگیری می‌کند. */
 function maritimeFindRoute(a, b) {
   var grid = maritimeBuildGrid();
   var starts = maritimeNearestGridNodes(a, grid);
