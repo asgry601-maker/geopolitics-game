@@ -719,3 +719,148 @@ def workflow_snapshot(limit=50):
     return {"active_requests": sum(counts.values()), "counts": counts,
             "requests": public, "max_requests": _REQUEST_LIMIT,
             "ttl_seconds": _REQUEST_TTL_SECONDS}
+
+
+# Shared, role-filtered game context. Callers must pass already-public,
+# summarized data; the manager never receives raw save files or credentials.
+_CONTEXT_MAX_BYTES = 65536
+_CONTEXT_MAX_AGE_SECONDS = 300
+_CONTEXT_REVISION = 0
+_CONTEXT_UPDATED_AT = None
+_CONTEXT_DATA = {}
+
+_CONTEXT_FIELDS_BY_ROLE = {
+    "quality_monitor": (
+        "game_clock", "state_integrity_summary", "subsystem_health",
+        "recent_system_events",
+    ),
+    "abstract_conflict_overview": (
+        "game_clock", "public_conflict_summary", "broad_region_status",
+        "public_events",
+    ),
+    "diplomacy": (
+        "game_clock", "public_country_summaries", "economy_summary",
+        "active_diplomatic_topics", "public_events",
+    ),
+    "world_reactions": (
+        "game_clock", "public_country_summaries", "public_events",
+        "economy_summary",
+    ),
+    "news_chat": (
+        "game_clock", "public_country_summaries", "public_events",
+        "economy_summary", "active_diplomatic_topics",
+    ),
+}
+
+_CONTEXT_ALLOWED_FIELDS = set(
+    field for fields in _CONTEXT_FIELDS_BY_ROLE.values() for field in fields
+)
+
+
+def _json_safe_copy(value, depth=0):
+    """Copy bounded JSON values and reject non-JSON objects or deep structures."""
+    if depth > 6:
+        raise ValueError("context_too_deep")
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        if len(value) > 4000:
+            raise ValueError("context_string_too_long")
+        return value
+    if isinstance(value, list):
+        if len(value) > 100:
+            raise ValueError("context_list_too_long")
+        return [_json_safe_copy(item, depth + 1) for item in value]
+    if isinstance(value, dict):
+        if len(value) > 50:
+            raise ValueError("context_object_too_large")
+        result = {}
+        for key, item in value.items():
+            if not isinstance(key, str) or len(key) > 80:
+                raise ValueError("invalid_context_key")
+            result[key] = _json_safe_copy(item, depth + 1)
+        return result
+    raise ValueError("context_not_json_serializable")
+
+
+def update_shared_context(snapshot, source="game_engine"):
+    """Replace the sanitized public context snapshot and increment its revision.
+
+    Only an allowlist of top-level public summary fields is accepted. Secret
+    diplomacy notes, credentials, raw save data and executable instructions
+    are intentionally outside this interface.
+    """
+    global _CONTEXT_REVISION, _CONTEXT_UPDATED_AT, _CONTEXT_DATA
+    if not isinstance(snapshot, dict):
+        return False, "context_must_be_object"
+    unknown = set(snapshot.keys()).difference(_CONTEXT_ALLOWED_FIELDS)
+    if unknown:
+        return False, "unknown_context_fields:" + ",".join(
+            sorted(str(key) for key in unknown)
+        )
+    try:
+        clean = _json_safe_copy(snapshot)
+        import json
+        encoded = json.dumps(clean, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        return False, str(exc)[:120]
+    if len(encoded.encode("utf-8")) > _CONTEXT_MAX_BYTES:
+        return False, "context_too_large"
+    now = time.time()
+    with _LOCK:
+        _CONTEXT_REVISION += 1
+        _CONTEXT_UPDATED_AT = now
+        _CONTEXT_DATA = clean
+        revision = _CONTEXT_REVISION
+    _record_event("shared_context_updated", detail=str(source)[:80])
+    return True, {"revision": revision, "updated_at": now,
+                  "field_count": len(clean)}
+
+
+def provider_context(provider, role=None):
+    """Return only fields explicitly approved for the requested provider role."""
+    provider = str(provider)
+    if provider not in PROVIDER_ROLES:
+        return None
+    if role is None:
+        roles = PROVIDER_ROLES[provider]
+        if len(roles) != 1:
+            return {"error": "role_required", "available_roles": list(roles)}
+        role = roles[0]
+    role = str(role)
+    if role not in PROVIDER_ROLES[provider]:
+        return None
+    now = time.time()
+    with _LOCK:
+        revision = _CONTEXT_REVISION
+        updated_at = _CONTEXT_UPDATED_AT
+        age = max(0, now - updated_at) if updated_at is not None else None
+        fields = _CONTEXT_FIELDS_BY_ROLE.get(role, ())
+        data = dict((key, _CONTEXT_DATA[key]) for key in fields
+                    if key in _CONTEXT_DATA)
+    stale = age is None or age > _CONTEXT_MAX_AGE_SECONDS
+    return {
+        "provider": provider,
+        "role": role,
+        "revision": revision,
+        "updated_at": updated_at,
+        "age_seconds": age,
+        "stale": stale,
+        "context": data,
+    }
+
+
+def shared_context_snapshot():
+    """Return context metadata only, without exposing the stored game summaries."""
+    now = time.time()
+    with _LOCK:
+        updated_at = _CONTEXT_UPDATED_AT
+        return {
+            "revision": _CONTEXT_REVISION,
+            "updated_at": updated_at,
+            "age_seconds": max(0, now - updated_at) if updated_at else None,
+            "stale": updated_at is None or now - updated_at > _CONTEXT_MAX_AGE_SECONDS,
+            "available_fields": sorted(_CONTEXT_DATA.keys()),
+            "max_bytes": _CONTEXT_MAX_BYTES,
+            "max_age_seconds": _CONTEXT_MAX_AGE_SECONDS,
+        }
