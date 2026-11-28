@@ -185,6 +185,7 @@ function maritimeCountryHasSeaAccess(countryCode) {
 var MARITIME_GRID = null;
 var MARITIME_ROUTE_CACHE = {};
 var MARITIME_EDGE_CACHE = {};
+var MARITIME_CONNECTOR_CACHE = {};
 
 function maritimeBuildGrid() {
   if (MARITIME_GRID) return MARITIME_GRID;
@@ -251,15 +252,25 @@ function maritimeGridNeighbors(grid, id) {
 }
 
 function maritimeNearestGridNodes(point, grid) {
-  var found = [], i, n, d;
-  for (i = 0; i < grid.nodes.length; i++) {
-    if (!grid.water[i]) continue;
-    n = grid.nodes[i];
-    d = tradeShipDistanceKm(point, n);
-    if (d <= 1200 && maritimeRouteIsClear(point, n)) found.push({ id: i, distance: d });
+  var cacheKey = Number(point.lat).toFixed(2) + ":" + Number(point.lon).toFixed(2);
+  if (MARITIME_CONNECTOR_CACHE[cacheKey]) return MARITIME_CONNECTOR_CACHE[cacheKey];
+  var found = [], i, n, d, maxDistance = 350;
+  function collectWithin(radius) {
+    found = [];
+    for (i = 0; i < grid.nodes.length; i++) {
+      if (!grid.water[i]) continue;
+      n = grid.nodes[i];
+      d = tradeShipDistanceKm(point, n);
+      if (d <= radius && maritimeRouteIsClear(point, n)) found.push({ id: i, distance: d });
+    }
+    found.sort(function (a, b) { return a.distance - b.distance; });
   }
-  found.sort(function (a, b) { return a.distance - b.distance; });
-  return found.slice(0, 8);
+  collectWithin(maxDistance);
+  /* اگر ساحل در سلول‌های شبکه دور افتاده باشد، فقط در نبود اتصال نزدیک شعاع را افزایش می‌دهیم. */
+  if (!found.length) collectWithin(700);
+  found = found.slice(0, 6);
+  MARITIME_CONNECTOR_CACHE[cacheKey] = found;
+  return found;
 }
 
 /* دقت شبکه افزایش یافته تا آبراهه‌های باریک‌تر شانس اتصال داشته باشند.
