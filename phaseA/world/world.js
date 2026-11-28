@@ -155,6 +155,7 @@ function maritimeCountryHasSeaAccess(countryCode) {
 
 /* از میان موقعیت‌های ساحلی معتبر، کوتاه‌ترین اتصال مستقیمِ کاملاً آبی انتخاب می‌شود. */
 var MARITIME_GRID = null;
+var MARITIME_FINE_GRID = null;
 var MARITIME_ROUTE_CACHE = {};
 var MARITIME_EDGE_CACHE = {};
 var MARITIME_CONNECTOR_CACHE = {};
@@ -174,9 +175,11 @@ function maritimeCacheStore(cache, key, value, bucket, limit) {
   return value;
 }
 
-function maritimeBuildGrid() {
-  if (MARITIME_GRID) return MARITIME_GRID;
-  var grid = { step: 2.5, rows: 65, cols: 144, nodes: [], water: [] };
+function maritimeBuildGrid(step) {
+  step = step || 2.5;
+  if (step === 1.25 && MARITIME_FINE_GRID) return MARITIME_FINE_GRID;
+  if (step === 2.5 && MARITIME_GRID) return MARITIME_GRID;
+  var grid = { step: step, rows: Math.round(160 / step) + 1, cols: Math.round(360 / step), nodes: [], water: [] };
   var row, col, lat, lon, id;
   for (row = 0; row < grid.rows; row++) {
     lat = -80 + row * grid.step;
@@ -187,7 +190,8 @@ function maritimeBuildGrid() {
       grid.water[id] = !maritimeIsLand(lon, lat);
     }
   }
-  MARITIME_GRID = grid;
+  if (step === 1.25) MARITIME_FINE_GRID = grid;
+  else MARITIME_GRID = grid;
   return grid;
 }
 
@@ -228,7 +232,7 @@ function maritimeGridNeighbors(grid, id) {
       next = row * grid.cols + col;
       if (!grid.water[next]) continue;
       p = grid.nodes[next];
-      var edgeKey = id < next ? id + ':' + next : next + ':' + id;
+      var edgeKey = grid.step + ':' + (id < next ? id + ':' + next : next + ':' + id);
       if (MARITIME_EDGE_CACHE[edgeKey] == null) {
         maritimeCacheStore(MARITIME_EDGE_CACHE, edgeKey, maritimeRouteIsClear(n, p), 'edge', 40000);
       }
@@ -239,7 +243,7 @@ function maritimeGridNeighbors(grid, id) {
 }
 
 function maritimeNearestGridNodes(point, grid) {
-  var cacheKey = Number(point.lat).toFixed(2) + ":" + Number(point.lon).toFixed(2);
+  var cacheKey = grid.step + ":" + Number(point.lat).toFixed(2) + ":" + Number(point.lon).toFixed(2);
   if (MARITIME_CONNECTOR_CACHE[cacheKey]) return MARITIME_CONNECTOR_CACHE[cacheKey];
   var found = [], i, n, d, maxDistance = 350;
   function collectWithin(radius) {
@@ -263,50 +267,57 @@ function maritimeNearestGridNodes(point, grid) {
 /* دقت شبکه افزایش یافته تا آبراهه‌های باریک‌تر شانس اتصال داشته باشند.
    انتخاب چند گره نزدیک‌تر نیز از گیر کردن مسیر به یک گره ساحلی نامناسب جلوگیری می‌کند. */
 function maritimeFindRoute(a, b) {
-  var grid = maritimeBuildGrid();
-  var starts = maritimeNearestGridNodes(a, grid);
-  var goals = maritimeNearestGridNodes(b, grid);
-  var goalMap = {}, i, start, goal, open = [], g = {}, came = {}, closed = {};
-  var current, neighbors, j, nid, tentative, h, routeIds = [], cursor, route, total = 0;
-  if (!starts.length || !goals.length) return null;
-  for (i = 0; i < goals.length; i++) goalMap[goals[i].id] = true;
-  for (i = 0; i < starts.length; i++) {
-    start = starts[i].id;
-    g[start] = starts[i].distance;
-    h = tradeShipDistanceKm(grid.nodes[start], b);
-    maritimeHeapPush(open, { id: start, f: g[start] + h });
-  }
-  goal = null;
-  while (open.length) {
-    current = maritimeHeapPop(open).id;
-    if (closed[current]) continue;
-    closed[current] = true;
-    if (goalMap[current]) { goal = current; break; }
-    neighbors = maritimeGridNeighbors(grid, current);
-    for (j = 0; j < neighbors.length; j++) {
-      nid = neighbors[j];
-      if (closed[nid]) continue;
-      tentative = g[current] + tradeShipDistanceKm(grid.nodes[current], grid.nodes[nid]);
-      if (g[nid] == null || tentative < g[nid]) {
-        came[nid] = current;
-        g[nid] = tentative;
-        h = tradeShipDistanceKm(grid.nodes[nid], b);
-        maritimeHeapPush(open, { id: nid, f: tentative + h });
+  function searchGrid(grid) {
+    var starts = maritimeNearestGridNodes(a, grid);
+    var goals = maritimeNearestGridNodes(b, grid);
+    var goalMap = {}, i, start, goal, open = [], g = {}, came = {}, closed = {};
+    var current, neighbors, j, nid, tentative, h, routeIds = [], cursor, route, total = 0;
+    if (!starts.length || !goals.length) return null;
+    for (i = 0; i < goals.length; i++) goalMap[goals[i].id] = true;
+    for (i = 0; i < starts.length; i++) {
+      start = starts[i].id;
+      g[start] = starts[i].distance;
+      h = tradeShipDistanceKm(grid.nodes[start], b);
+      maritimeHeapPush(open, { id: start, f: g[start] + h });
+    }
+    goal = null;
+    while (open.length) {
+      current = maritimeHeapPop(open).id;
+      if (closed[current]) continue;
+      closed[current] = true;
+      if (goalMap[current]) { goal = current; break; }
+      neighbors = maritimeGridNeighbors(grid, current);
+      for (j = 0; j < neighbors.length; j++) {
+        nid = neighbors[j];
+        if (closed[nid]) continue;
+        tentative = g[current] + tradeShipDistanceKm(grid.nodes[current], grid.nodes[nid]);
+        if (g[nid] == null || tentative < g[nid]) {
+          came[nid] = current;
+          g[nid] = tentative;
+          h = tradeShipDistanceKm(grid.nodes[nid], b);
+          maritimeHeapPush(open, { id: nid, f: tentative + h });
+        }
       }
     }
+    if (goal == null) return null;
+    cursor = goal;
+    while (cursor != null) {
+      routeIds.push(cursor);
+      cursor = came[cursor];
+    }
+    routeIds.reverse();
+    route = [a];
+    for (i = 0; i < routeIds.length; i++) route.push(grid.nodes[routeIds[i]]);
+    route.push(b);
+    for (i = 1; i < route.length; i++) total += tradeShipDistanceKm(route[i - 1], route[i]);
+    return { points: route, distanceKm: total };
   }
-  if (goal == null) return null;
-  cursor = goal;
-  while (cursor != null) {
-    routeIds.push(cursor);
-    cursor = came[cursor];
-  }
-  routeIds.reverse();
-  route = [a];
-  for (i = 0; i < routeIds.length; i++) route.push(grid.nodes[routeIds[i]]);
-  route.push(b);
-  for (i = 1; i < route.length; i++) total += tradeShipDistanceKm(route[i - 1], route[i]);
-  return { points: route, distanceKm: total };
+
+  /* ابتدا شبکه سبک ۲٫۵ درجه؛ فقط اگر راهی پیدا نشد، شبکه دقیق‌تر ۱٫۲۵ درجه ساخته می‌شود. */
+  var route = searchGrid(maritimeBuildGrid(2.5));
+  if (route && maritimeValidateRoute(route)) return route;
+  route = searchGrid(maritimeBuildGrid(1.25));
+  return route && maritimeValidateRoute(route) ? route : null;
 }
 
 function maritimeChoosePortPair(origin, destination) {
