@@ -283,8 +283,8 @@ function maritimeFindRoute(a, b) {
   function searchGrid(grid) {
     var starts = maritimeNearestGridNodes(a, grid);
     var goals = maritimeNearestGridNodes(b, grid);
-    var goalMap = {}, i, start, goal, open = [], g = {}, came = {}, closed = {};
-    var current, neighbors, j, nid, tentative, h, routeIds = [], cursor, route, total = 0;
+    var goalMap = {}, goalCost = {}, i, start, goal = null, bestTotal = Infinity, open = [], g = {}, came = {}, closed = {};
+    var currentItem, current, neighbors, j, nid, tentative, h, routeIds = [], cursor, route, total = 0;
     function estimateToGoal(node) {
       var best = Infinity, k, distance;
       for (k = 0; k < goals.length; k++) {
@@ -294,19 +294,31 @@ function maritimeFindRoute(a, b) {
       return best;
     }
     if (!starts.length || !goals.length) return null;
-    for (i = 0; i < goals.length; i++) goalMap[goals[i].id] = true;
+    for (i = 0; i < goals.length; i++) {
+      goalMap[goals[i].id] = true;
+      goalCost[goals[i].id] = goals[i].distance;
+    }
     for (i = 0; i < starts.length; i++) {
       start = starts[i].id;
-      g[start] = starts[i].distance;
-      h = estimateToGoal(grid.nodes[start]);
-      maritimeHeapPush(open, { id: start, f: g[start] + h });
+      if (g[start] == null || starts[i].distance < g[start]) {
+        g[start] = starts[i].distance;
+        h = estimateToGoal(grid.nodes[start]);
+        maritimeHeapPush(open, { id: start, f: g[start] + h });
+      }
     }
-    goal = null;
     while (open.length) {
-      current = maritimeHeapPop(open).id;
+      currentItem = maritimeHeapPop(open);
+      if (bestTotal < Infinity && currentItem.f >= bestTotal) break;
+      current = currentItem.id;
       if (closed[current]) continue;
       closed[current] = true;
-      if (goalMap[current]) { goal = current; break; }
+      if (goalMap[current]) {
+        tentative = g[current] + goalCost[current];
+        if (tentative < bestTotal) {
+          bestTotal = tentative;
+          goal = current;
+        }
+      }
       neighbors = maritimeGridNeighbors(grid, current);
       for (j = 0; j < neighbors.length; j++) {
         nid = neighbors[j];
