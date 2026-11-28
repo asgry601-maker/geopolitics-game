@@ -54,7 +54,7 @@ function tradeShipModel() {
   cabin.position.set(0.68, 0.34, 0);
   g.add(cabin);
   /* مدل عمداً در مقیاس بزرگ‌تر ساخته شده تا روی کره کوچک هم دیده شود. */
-  g.scale.set(2.8, 2.8, 2.8);
+  g.scale.set(4.5, 4.5, 4.5);
   g.rotation.y = Math.PI / 2;
   return g;
 }
@@ -368,19 +368,35 @@ function refreshTradeShips() {
   if (!globe) return;
   var next = [], pacts = (ST && ST.pact_records) || [], i, j, members, a, b, pa, pb;
   if (TRADE_SHIPS_ENABLED && TRADE_SHIPS_DEMO_MODE) {
-    /* مرحله فعلی فقط حضور و حرکت کشتی‌ها را روی آبِ باز بررسی می‌کند.
-       آزمون مسیرهای دورزننده خشکی در مرحله جداگانه انجام می‌شود. */
-    a = { lat: 8, lon: -48 };
-    b = { lat: 8, lon: -18 };
-    var demoRoute = [
-      a,
-      { lat: 9, lon: -38 },
-      { lat: 8, lon: -28 },
-      b
+    /* کشتی‌های نمایشی نزدیک ایران؛ در این مرحله فقط برای مشاهده مدل و ارتفاع از سطح کره‌اند. */
+    var demoShips = [
+      {
+        id: 'visual-demo-1',
+        route: [{ lat: 26.4, lon: 51.8 }, { lat: 26.5, lon: 52.4 }, { lat: 26.6, lon: 53.0 }],
+        phase: 0.18
+      },
+      {
+        id: 'visual-demo-2',
+        route: [{ lat: 25.8, lon: 54.2 }, { lat: 25.5, lon: 54.9 }, { lat: 25.2, lon: 55.6 }],
+        phase: 0.52
+      },
+      {
+        id: 'visual-demo-3',
+        route: [{ lat: 24.6, lon: 57.3 }, { lat: 24.9, lon: 58.0 }, { lat: 25.2, lon: 58.7 }],
+        phase: 0.82
+      }
     ];
-    next.push({ id: 'visual-demo-1', a: a, b: b, route: demoRoute, origin: 'اقیانوس اطلس', destination: 'اقیانوس اطلس', cargo: 'بار نمایشی', statusText: 'آزمایش حرکت روی آب', phase: 0.08, period: 150, demo: true });
-    next.push({ id: 'visual-demo-2', a: a, b: b, route: demoRoute, origin: 'اقیانوس اطلس', destination: 'اقیانوس اطلس', cargo: 'بار نمایشی', statusText: 'آزمایش حرکت روی آب', phase: 0.42, period: 150, demo: true });
-    next.push({ id: 'visual-demo-3', a: a, b: b, route: demoRoute, origin: 'اقیانوس اطلس', destination: 'اقیانوس اطلس', cargo: 'بار نمایشی', statusText: 'آزمایش حرکت روی آب', phase: 0.76, period: 150, demo: true });
+    for (i = 0; i < demoShips.length; i++) {
+      demoRoute = demoShips[i].route;
+      a = demoRoute[0];
+      b = demoRoute[demoRoute.length - 1];
+      next.push({
+        id: demoShips[i].id, a: a, b: b, route: demoRoute,
+        origin: 'آب‌های جنوبی ایران', destination: 'مسیر نمایشی نزدیک ایران',
+        cargo: 'بار نمایشی', statusText: 'نمایش مدل کشتی روی سطح آب',
+        phase: demoShips[i].phase, period: 95, demo: true
+      });
+    }
   } else if (TRADE_SHIPS_ENABLED && MAP && FEATS) {
     for (i = 0; i < pacts.length && next.length < TRADE_SHIP_MAX; i++) {
       if (!pacts[i] || pacts[i].status !== 'active' || pacts[i].type !== 'trade') continue;
@@ -448,10 +464,10 @@ function updateTradeShips() {
   globe.objectsData(TRADE_SHIP_DATA)
     .objectLat(function (d) { return d.lat; })
     .objectLng(function (d) { return d.lon; })
-    .objectAltitude(0.045)
+    .objectAltitude(0.075)
     .objectThreeObject(function (d) {
       if (!d.object) d.object = tradeShipModel();
-      d.object.scale.set(2.8 * zoomScale, 2.8 * zoomScale, 2.8 * zoomScale);
+      d.object.scale.set(4.5 * zoomScale, 4.5 * zoomScale, 4.5 * zoomScale);
       return d.object;
     })
     .onObjectHover(function (d) { showTradeShipInfo(d || null); });
