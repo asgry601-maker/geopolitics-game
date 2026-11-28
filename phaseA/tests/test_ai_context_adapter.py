@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+import os
+import sys
+import unittest
+
+PHASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PHASE_DIR not in sys.path:
+    sys.path.insert(0, PHASE_DIR)
+
+import ai_context_adapter
+
+
+class FakeEngine(object):
+    REGIONS = ["Europe", "Asia"]
+    INCOME_K = 0.15
+
+    @staticmethod
+    def get_rel(state, left, right):
+        return state.get("relations", {}).get(left + "|" + right, 12)
+
+
+class AIContextAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.state = {
+            "player": "Iran",
+            "game_date": "2026-11-05",
+            "hour": 8,
+            "minute": 30,
+            "elapsed_days": 0,
+            "world": {
+                "Iran": {"region": "Asia", "eco": 45, "stab": 50, "money": 70,
+                         "mil": 99, "tech": 80, "nukes": 4},
+                "France": {"region": "Europe", "eco": 64, "stab": 70, "money": 100,
+                           "mil": 80},
+                "Japan": {"region": "Asia", "eco": 72, "stab": 85, "money": 90},
+            },
+            "relations": {"Iran|France": 22, "Iran|Japan": 35},
+            "at_war": ["Iran", "France"],
+            "game_events": [{
+                "id": "EV-000001", "category": "diplomacy", "country": "France",
+                "date": "2026-11-05", "status": "recorded", "severity": 2,
+                "title": "PRIVATE TITLE", "description": "PRIVATE DESCRIPTION",
+                "metadata": {"secret": "do not copy"},
+            }],
+            "pact_records": [{
+                "id": "P-1", "type": "trade", "status": "active",
+                "members": ["Iran", "Japan"], "terms": {"private": "omit"},
+            }, {
+                "id": "P-2", "type": "defense", "status": "active",
+                "members": ["Iran", "France"],
+            }],
+            "agreement_proposals": [{
+                "id": "A-1", "kind": "pact", "status": "pending",
+                "parties": ["Iran", "Japan"], "terms": {"secret": "omit"},
+            }],
+            "conversation_sessions": [{
+                "visibility_mode": "confidential",
+                "messages": [{"body": "private negotiation"}],
+            }],
+            "calendar_events": [{"id": "CAL-1"}],
+            "inbox_messages": [{"id": "MSG-1"}],
+            "live_ai_active": False,
+        }
+
+    def test_builds_only_supported_public_context_fields(self):
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        expected = {
+            "game_clock", "state_integrity_summary", "subsystem_health",
+            "recent_system_events", "public_country_summaries", "economy_summary",
+            "active_diplomatic_topics", "public_events", "public_conflict_summary",
+            "broad_region_status",
+        }
+        self.assertEqual(set(result.keys()), expected)
+
+    def test_does_not_expose_military_or_private_conversation_data(self):
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        encoded = repr(result)
+        for forbidden in ("PRIVATE TITLE", "PRIVATE DESCRIPTION",
+                          "private negotiation", "secret", "'mil'", "'nukes'",
+                          "'defense'"):
+            self.assertNotIn(forbidden, encoded)
+
+    def test_country_summaries_are_civilian_only(self):
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        countries = result["public_country_summaries"]
+        self.assertEqual(countries[0]["name"], "Japan")
+        self.assertNotIn("mil", countries[0])
+        self.assertNotIn("nukes", countries[0])
+
+    def test_conflict_context_is_aggregated_by_region(self):
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        self.assertEqual(result["public_conflict_summary"]["pair_count"], 1)
+        self.assertEqual(len(result["broad_region_status"]), 2)
+        self.assertTrue(all("country" not in item for item in result["broad_region_status"]))
+
+    def test_only_civilian_agreement_topics_are_shared(self):
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        topics = result["active_diplomatic_topics"]
+        self.assertEqual(len(topics), 2)
+        self.assertTrue(all("terms" not in item for item in topics))
+
+    def test_handles_missing_or_invalid_state(self):
+        self.assertEqual(ai_context_adapter.build_public_context(None, FakeEngine), {})
+        result = ai_context_adapter.build_public_context({"world": []}, FakeEngine)
+        self.assertEqual(result["public_country_summaries"], [])
+        self.assertFalse(result["state_integrity_summary"]["player_present"])
+
+
+if __name__ == "__main__":
+    unittest.main()
