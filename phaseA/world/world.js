@@ -28,7 +28,7 @@ var TRADE_SHIP_DATA = [];
 var TRADE_SHIP_TIMER = null;
 var TRADE_SHIP_MAX = 12;
 /* حالت موقتِ آزمایش بصری؛ پس از تأیید خاموش می‌شود تا کشتی‌ها فقط از پیمان‌های واقعی ساخته شوند. */
-var TRADE_SHIPS_DEMO_MODE = false; /* نمایش آزمایشی تا تکمیل زیرساخت و مرحله نهایی کشتی‌ها غیرفعال است. */
+var TRADE_SHIPS_DEMO_MODE = true; /* موقت: فقط برای آزمایش مسیر چندبخشی؛ پس از تأیید بصری خاموش می‌شود. */
 
 function tradeShipModel() {
   var g = new THREE.Group();
@@ -368,13 +368,14 @@ function refreshTradeShips() {
   if (!globe) return;
   var next = [], pacts = (ST && ST.pact_records) || [], i, j, members, a, b, pa, pb;
   if (TRADE_SHIPS_ENABLED && TRADE_SHIPS_DEMO_MODE) {
-    /* هر دو نقطه با چندضلعی‌های خشکی کنترل شده‌اند؛ مسیر در آب‌های دریای عمان است. */
-    a = { lat: 25.3, lon: 56.5 };
-    b = { lat: 24.5, lon: 58.5 };
-    if (maritimeRouteIsClear(a, b)) {
-      next.push({ id: 'visual-demo-1', a: a, b: b, origin: 'بندر آزمایشی A', destination: 'بندر آزمایشی B', cargo: 'بار نمایشی', statusText: 'نمونه آزمایشی بصری', phase: 0.08, period: 105, demo: true });
-      next.push({ id: 'visual-demo-2', a: a, b: b, origin: 'بندر آزمایشی A', destination: 'بندر آزمایشی B', cargo: 'بار نمایشی', statusText: 'نمونه آزمایشی بصری', phase: 0.42, period: 105, demo: true });
-      next.push({ id: 'visual-demo-3', a: a, b: b, origin: 'بندر آزمایشی A', destination: 'بندر آزمایشی B', cargo: 'بار نمایشی', statusText: 'نمونه آزمایشی بصری', phase: 0.76, period: 105, demo: true });
+    /* مسیر آزمایشی عمداً از روی قاره آفریقا عبور مستقیم دارد؛ کشتی باید مسیر آبی جایگزین را پیدا کند. */
+    a = { lat: 0, lon: -30 };
+    b = { lat: 0, lon: 60 };
+    var demoRoute = maritimeFindRoute(a, b);
+    if (demoRoute && demoRoute.points && demoRoute.points.length > 2) {
+      next.push({ id: 'visual-demo-1', a: a, b: b, route: demoRoute.points, origin: 'اقیانوس اطلس', destination: 'اقیانوس هند', cargo: 'بار نمایشی', statusText: 'آزمایش مسیر چندبخشی', phase: 0.08, period: 150, demo: true });
+      next.push({ id: 'visual-demo-2', a: a, b: b, route: demoRoute.points, origin: 'اقیانوس اطلس', destination: 'اقیانوس هند', cargo: 'بار نمایشی', statusText: 'آزمایش مسیر چندبخشی', phase: 0.42, period: 150, demo: true });
+      next.push({ id: 'visual-demo-3', a: a, b: b, route: demoRoute.points, origin: 'اقیانوس اطلس', destination: 'اقیانوس هند', cargo: 'بار نمایشی', statusText: 'آزمایش مسیر چندبخشی', phase: 0.76, period: 150, demo: true });
     }
   } else if (TRADE_SHIPS_ENABLED && MAP && FEATS) {
     for (i = 0; i < pacts.length && next.length < TRADE_SHIP_MAX; i++) {
