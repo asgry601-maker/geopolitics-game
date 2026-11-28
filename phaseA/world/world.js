@@ -186,6 +186,21 @@ var MARITIME_GRID = null;
 var MARITIME_ROUTE_CACHE = {};
 var MARITIME_EDGE_CACHE = {};
 var MARITIME_CONNECTOR_CACHE = {};
+var MARITIME_CACHE_KEYS = { route: [], connector: [], edge: [] };
+
+/* کش‌های مسیر سقف مشخص دارند تا با جست‌وجوهای طولانی رشد نامحدود نکنند. */
+function maritimeCacheStore(cache, key, value, bucket, limit) {
+  var keys = MARITIME_CACHE_KEYS[bucket], i;
+  if (cache[key] == null) {
+    keys.push(key);
+    if (keys.length > limit) {
+      for (i = 0; i < keys.length - limit; i++) delete cache[keys[i]];
+      keys.splice(0, keys.length - limit);
+    }
+  }
+  cache[key] = value;
+  return value;
+}
 
 function maritimeBuildGrid() {
   if (MARITIME_GRID) return MARITIME_GRID;
@@ -243,7 +258,7 @@ function maritimeGridNeighbors(grid, id) {
       p = grid.nodes[next];
       var edgeKey = id < next ? id + ':' + next : next + ':' + id;
       if (MARITIME_EDGE_CACHE[edgeKey] == null) {
-        MARITIME_EDGE_CACHE[edgeKey] = maritimeRouteIsClear(n, p);
+        maritimeCacheStore(MARITIME_EDGE_CACHE, edgeKey, maritimeRouteIsClear(n, p), 'edge', 40000);
       }
       if (MARITIME_EDGE_CACHE[edgeKey]) out.push(next);
     }
@@ -269,7 +284,7 @@ function maritimeNearestGridNodes(point, grid) {
   /* اگر ساحل در سلول‌های شبکه دور افتاده باشد، فقط در نبود اتصال نزدیک شعاع را افزایش می‌دهیم. */
   if (!found.length) collectWithin(700);
   found = found.slice(0, 6);
-  MARITIME_CONNECTOR_CACHE[cacheKey] = found;
+  maritimeCacheStore(MARITIME_CONNECTOR_CACHE, cacheKey, found, 'connector', 512);
   return found;
 }
 
@@ -340,7 +355,7 @@ function maritimeChoosePortPair(origin, destination) {
       }
     }
   }
-  if (best) MARITIME_ROUTE_CACHE[cacheKey] = best;
+  if (best) maritimeCacheStore(MARITIME_ROUTE_CACHE, cacheKey, best, 'route', 256);
   return best;
 }
 
