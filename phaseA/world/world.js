@@ -146,22 +146,146 @@ function buildMaritimePorts() {
 }
 
 /* از میان موقعیت‌های ساحلی معتبر، کوتاه‌ترین اتصال مستقیمِ کاملاً آبی انتخاب می‌شود. */
+var MARITIME_GRID = null;
+var MARITIME_ROUTE_CACHE = {};
+
+function maritimeBuildGrid() {
+  if (MARITIME_GRID) return MARITIME_GRID;
+  var grid = { step: 5, rows: 33, cols: 72, nodes: [], water: [] };
+  var row, col, lat, lon, id;
+  for (row = 0; row < grid.rows; row++) {
+    lat = -80 + row * grid.step;
+    for (col = 0; col < grid.cols; col++) {
+      lon = -180 + col * grid.step;
+      id = row * grid.cols + col;
+      grid.nodes[id] = { lat: lat, lon: lon, id: id, row: row, col: col };
+      grid.water[id] = !maritimeIsLand(lon, lat);
+    }
+  }
+  MARITIME_GRID = grid;
+  return grid;
+}
+
+function maritimeHeapPush(heap, item) {
+  var i = heap.length, p;
+  heap.push(item);
+  while (i > 0) {
+    p = Math.floor((i - 1) / 2);
+    if (heap[p].f <= item.f) break;
+    heap[i] = heap[p]; i = p;
+  }
+  heap[i] = item;
+}
+
+function maritimeHeapPop(heap) {
+  var first = heap[0], last = heap.pop(), i = 0, left, right, best;
+  if (heap.length) {
+    while (true) {
+      left = i * 2 + 1; right = left + 1; best = i;
+      if (left < heap.length && heap[left].f < last.f) best = left;
+      if (right < heap.length && heap[right].f < (best === i ? last.f : heap[left].f)) best = right;
+      if (best === i) break;
+      heap[i] = heap[best]; i = best;
+    }
+    heap[i] = last;
+  }
+  return first;
+}
+
+function maritimeGridNeighbors(grid, id) {
+  var n = grid.nodes[id], out = [], dr, dc, row, col, next, p;
+  for (dr = -1; dr <= 1; dr++) {
+    for (dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      row = n.row + dr;
+      if (row < 0 || row >= grid.rows) continue;
+      col = (n.col + dc + grid.cols) % grid.cols;
+      next = row * grid.cols + col;
+      if (!grid.water[next]) continue;
+      p = grid.nodes[next];
+      if (maritimeRouteIsClear(n, p)) out.push(next);
+    }
+  }
+  return out;
+}
+
+function maritimeNearestGridNodes(point, grid) {
+  var found = [], i, n, d;
+  for (i = 0; i < grid.nodes.length; i++) {
+    if (!grid.water[i]) continue;
+    n = grid.nodes[i];
+    d = tradeShipDistanceKm(point, n);
+    if (d <= 900 && maritimeRouteIsClear(point, n)) found.push({ id: i, distance: d });
+  }
+  found.sort(function (a, b) { return a.distance - b.distance; });
+  return found.slice(0, 5);
+}
+
+function maritimeFindRoute(a, b) {
+  var grid = maritimeBuildGrid();
+  var starts = maritimeNearestGridNodes(a, grid);
+  var goals = maritimeNearestGridNodes(b, grid);
+  var goalMap = {}, i, start, goal, open = [], g = {}, came = {}, closed = {};
+  var current, neighbors, j, nid, tentative, h, routeIds = [], cursor, route, total = 0;
+  if (!starts.length || !goals.length) return null;
+  for (i = 0; i < goals.length; i++) goalMap[goals[i].id] = true;
+  for (i = 0; i < starts.length; i++) {
+    start = starts[i].id;
+    g[start] = starts[i].distance;
+    h = tradeShipDistanceKm(grid.nodes[start], b);
+    maritimeHeapPush(open, { id: start, f: g[start] + h });
+  }
+  goal = null;
+  while (open.length) {
+    current = maritimeHeapPop(open).id;
+    if (closed[current]) continue;
+    closed[current] = true;
+    if (goalMap[current]) { goal = current; break; }
+    neighbors = maritimeGridNeighbors(grid, current);
+    for (j = 0; j < neighbors.length; j++) {
+      nid = neighbors[j];
+      if (closed[nid]) continue;
+      tentative = g[current] + tradeShipDistanceKm(grid.nodes[current], grid.nodes[nid]);
+      if (g[nid] == null || tentative < g[nid]) {
+        came[nid] = current;
+        g[nid] = tentative;
+        h = tradeShipDistanceKm(grid.nodes[nid], b);
+        maritimeHeapPush(open, { id: nid, f: tentative + h });
+      }
+    }
+  }
+  if (goal == null) return null;
+  cursor = goal;
+  while (cursor != null) {
+    routeIds.push(cursor);
+    cursor = came[cursor];
+  }
+  routeIds.reverse();
+  route = [a];
+  for (i = 0; i < routeIds.length; i++) route.push(grid.nodes[routeIds[i]]);
+  route.push(b);
+  for (i = 1; i < route.length; i++) total += tradeShipDistanceKm(route[i - 1], route[i]);
+  return { points: route, distanceKm: total };
+}
+
 function maritimeChoosePortPair(origin, destination) {
   var aa = MARITIME_PORT_CANDIDATES[origin] || (MARITIME_PORTS[origin] ? [MARITIME_PORTS[origin]] : []);
   var bb = MARITIME_PORT_CANDIDATES[destination] || (MARITIME_PORTS[destination] ? [MARITIME_PORTS[destination]] : []);
-  var best = null, bestDistance = Infinity, i, j, a, b, distance;
+  var cacheKey = String(origin) + '>' + String(destination);
+  if (MARITIME_ROUTE_CACHE[cacheKey]) return MARITIME_ROUTE_CACHE[cacheKey];
+  var best = null, bestDistance = Infinity, i, j, a, b, route;
   for (i = 0; i < aa.length; i++) {
     for (j = 0; j < bb.length; j++) {
       a = { lat: aa[i].lat, lon: aa[i].lon };
       b = { lat: bb[j].lat, lon: bb[j].lon };
-      if (!maritimeRouteIsClear(a, b)) continue;
-      distance = tradeShipDistanceKm(a, b);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = { a: a, b: b, distanceKm: distance };
+      route = maritimeRouteIsClear(a, b) ? { points: [a, b], distanceKm: tradeShipDistanceKm(a, b) } : maritimeFindRoute(a, b);
+      if (route && route.distanceKm < bestDistance) {
+        bestDistance = route.distanceKm;
+        best = { a: a, b: b, route: route.points, distanceKm: route.distanceKm };
       }
     }
   }
+  if (best) MARITIME_ROUTE_CACHE[cacheKey] = best;
   return best;
 }
 
@@ -190,6 +314,26 @@ function maritimeTradeBlocked(origin, destination) {
   record = sanctions[target];
   cats = record && record.status === 'active' ? (record.categories || []) : [];
   return cats.indexOf('sea') >= 0 || cats.indexOf('energy') >= 0;
+}
+
+function maritimeRoutePosition(points, t) {
+  if (!points || points.length < 2) return tradeShipPosition(points[0], points[0], 0);
+  var lengths = [], total = 0, i, target, part, start;
+  for (i = 1; i < points.length; i++) {
+    lengths[i - 1] = tradeShipDistanceKm(points[i - 1], points[i]);
+    total += lengths[i - 1];
+  }
+  if (total <= 0) return points[0];
+  target = Math.max(0, Math.min(1, t)) * total;
+  for (i = 0; i < lengths.length; i++) {
+    if (target <= lengths[i] || i === lengths.length - 1) {
+      part = lengths[i] > 0 ? target / lengths[i] : 0;
+      start = points[i];
+      return tradeShipPosition(start, points[i + 1], Math.max(0, Math.min(1, part)));
+    }
+    target -= lengths[i];
+  }
+  return points[points.length - 1];
 }
 
 function tradeShipPosition(a, b, t) {
@@ -238,9 +382,9 @@ function refreshTradeShips() {
         if (!portPair) continue; /* کشور محصور در خشکی یا بدون اتصال مستقیمِ آبی */
         a = portPair.a;
         b = portPair.b;
-        next.push({ id: String(pacts[i].id || i) + '-out-' + j, a: a, b: b, origin: members[0], destination: members[j], cargo: 'کالای عمومی', statusText: 'در حال حرکت', phase: (i * 0.17 + j * 0.11) % 1, period: 105 });
+        next.push({ id: String(pacts[i].id || i) + '-out-' + j, a: a, b: b, route: portPair.route, origin: members[0], destination: members[j], cargo: 'کالای عمومی', statusText: 'در حال حرکت', phase: (i * 0.17 + j * 0.11) % 1, period: 105 });
         if (next.length < TRADE_SHIP_MAX) {
-          next.push({ id: String(pacts[i].id || i) + '-back-' + j, a: b, b: a, origin: members[j], destination: members[0], cargo: 'کالای عمومی', statusText: 'در حال حرکت', phase: (i * 0.23 + j * 0.19 + 0.5) % 1, period: 125 });
+          next.push({ id: String(pacts[i].id || i) + '-back-' + j, a: b, b: a, route: portPair.route.slice().reverse(), origin: members[j], destination: members[0], cargo: 'کالای عمومی', statusText: 'در حال حرکت', phase: (i * 0.23 + j * 0.19 + 0.5) % 1, period: 125 });
         }
       }
     }
@@ -266,7 +410,7 @@ function updateTradeShips() {
   for (i = 0; i < TRADE_SHIP_DATA.length; i++) {
     d = TRADE_SHIP_DATA[i];
     t = ((now / d.period + d.phase) % 1 + 1) % 1;
-    pos = tradeShipPosition(d.a, d.b, t);
+    pos = d.route && d.route.length > 1 ? maritimeRoutePosition(d.route, t) : tradeShipPosition(d.a, d.b, t);
     blocked = false;
     for (k = 0; k < i; k++) {
       other = TRADE_SHIP_DATA[k];
