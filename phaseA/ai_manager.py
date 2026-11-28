@@ -836,8 +836,10 @@ def provider_context(provider, role=None):
         updated_at = _CONTEXT_UPDATED_AT
         age = max(0, now - updated_at) if updated_at is not None else None
         fields = _CONTEXT_FIELDS_BY_ROLE.get(role, ())
-        data = dict((key, _CONTEXT_DATA[key]) for key in fields
-                    if key in _CONTEXT_DATA)
+        data = _json_safe_copy(dict(
+            (key, _CONTEXT_DATA[key]) for key in fields
+            if key in _CONTEXT_DATA
+        ))
     stale = age is None or age > _CONTEXT_MAX_AGE_SECONDS
     return {
         "provider": provider,
