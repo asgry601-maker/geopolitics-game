@@ -254,8 +254,9 @@ function maritimeGridNeighbors(grid, id) {
 }
 
 function maritimeNearestGridNodes(point, grid) {
-  var cacheKey = grid.step + ":" + Number(point.lat).toFixed(2) + ":" + Number(point.lon).toFixed(2);
-  if (MARITIME_CONNECTOR_CACHE[cacheKey]) return MARITIME_CONNECTOR_CACHE[cacheKey];
+  /* دقت کلید بالا نگه داشته می‌شود تا دو بندر نزدیک، اتصال یکدیگر را اشتباهی به ارث نبرند. */
+  var cacheKey = grid.step + ":" + Number(point.lat).toFixed(4) + ":" + Number(point.lon).toFixed(4);
+  if (MARITIME_CONNECTOR_CACHE[cacheKey] != null) return MARITIME_CONNECTOR_CACHE[cacheKey];
   var found = [], i, n, d, maxDistance = 350;
   function collectWithin(radius) {
     found = [];
