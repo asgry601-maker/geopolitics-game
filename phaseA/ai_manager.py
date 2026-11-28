@@ -740,7 +740,7 @@ _CONTEXT_FIELDS_BY_ROLE = {
     ),
     "diplomacy": (
         "game_clock", "public_country_summaries", "economy_summary",
-        "active_diplomatic_topics", "public_events",
+        "active_diplomatic_topics", "public_events", "upcoming_calendar_events",
     ),
     "world_reactions": (
         "game_clock", "public_country_summaries", "public_events",
@@ -748,7 +748,7 @@ _CONTEXT_FIELDS_BY_ROLE = {
     ),
     "news_chat": (
         "game_clock", "public_country_summaries", "public_events",
-        "economy_summary", "active_diplomatic_topics",
+        "economy_summary", "active_diplomatic_topics", "upcoming_calendar_events",
     ),
 }
 
