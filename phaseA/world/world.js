@@ -362,12 +362,19 @@ function maritimeChoosePortPair(origin, destination) {
 }
 
 /* بررسی یک حاشیهٔ کوچک پیرامون نقطه؛ فقط برای یال‌های شبکه استفاده می‌شود. */
+function maritimeNormalizeLongitude(lon) {
+  return ((lon + 540) % 360) - 180;
+}
+
+/* بررسی یک حاشیهٔ کوچک پیرامون نقطه؛ فقط برای یال‌های شبکه استفاده می‌شود. */
 function maritimePointHasWaterClearance(point, clearanceKm) {
   var latOffset = clearanceKm / 111.32;
   var cosLat = Math.max(0.25, Math.cos(point.lat * Math.PI / 180));
   var lonOffset = clearanceKm / (111.32 * cosLat);
-  if (maritimeIsLand(point.lon + lonOffset, point.lat)) return false;
-  if (maritimeIsLand(point.lon - lonOffset, point.lat)) return false;
+  var eastLon = maritimeNormalizeLongitude(point.lon + lonOffset);
+  var westLon = maritimeNormalizeLongitude(point.lon - lonOffset);
+  if (maritimeIsLand(eastLon, point.lat)) return false;
+  if (maritimeIsLand(westLon, point.lat)) return false;
   if (maritimeIsLand(point.lon, point.lat + latOffset)) return false;
   if (maritimeIsLand(point.lon, point.lat - latOffset)) return false;
   return true;
