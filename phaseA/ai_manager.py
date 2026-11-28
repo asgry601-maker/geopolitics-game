@@ -397,3 +397,19 @@ def validate_standard_envelope(envelope):
     if len(correlation_id) > 80:
         return False, "correlation_id_too_long"
     return validate_role_payload(provider, role, envelope.get("content"))
+
+
+def role_contracts():
+    """Return a safe, serializable summary of accepted output fields per role."""
+    result = {}
+    for role, rule in _ROLE_PAYLOAD_RULES.items():
+        result[role] = {
+            "required": list(rule.get("required", ())),
+            "allowed": list(rule.get("allowed", ())),
+            "list_fields": list(rule.get("list_fields", ())),
+            "informational_only": True,
+        }
+        for field in ("severity", "overall_status", "response_position", "category"):
+            if field in rule:
+                result[role][field + "_values"] = list(rule[field])
+    return result
