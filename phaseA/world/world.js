@@ -78,6 +78,7 @@ function buildMaritimePorts() {
   var dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
   var offsets = [0.25, 0.45, 0.7, 1.0];
   var code, list, key, duplicate, q, sampleCount, maxSamples = 48;
+  var candidatePoint, minPortSeparationKm = 60;
 
   if (!FEATS || !FEATS.length) {
     MARITIME_PORTS = {};
@@ -122,9 +123,15 @@ function buildMaritimePorts() {
               access[code].coastal = true;
               key = lat.toFixed(2) + ':' + lon.toFixed(2);
               duplicate = false;
+              candidatePoint = { lat: lat, lon: lon };
               for (q = 0; q < list.length; q++) {
-                if (list[q]._key === key) { duplicate = true; break; }
+                if (list[q]._key === key ||
+                    tradeShipDistanceKm(list[q], candidatePoint) < minPortSeparationKm) {
+                  duplicate = true;
+                  break;
+                }
               }
+              /* موقعیت‌های بندری باید در امتداد ساحل پخش باشند، نه اینکه شش نقطه نزدیک هم انتخاب شوند. */
               if (!duplicate) list.push({ lat: lat, lon: lon, country: code, _key: key });
             }
           }
