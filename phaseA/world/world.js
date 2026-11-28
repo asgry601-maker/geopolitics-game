@@ -179,7 +179,7 @@ function maritimeBuildGrid(step) {
   step = step || 2.5;
   if (step === 1.25 && MARITIME_FINE_GRID) return MARITIME_FINE_GRID;
   if (step === 2.5 && MARITIME_GRID) return MARITIME_GRID;
-  var grid = { step: step, rows: Math.round(160 / step) + 1, cols: Math.round(360 / step), nodes: [], water: [] };
+  var grid = { step: step, rows: Math.round(160 / step) + 1, cols: Math.round(360 / step), nodes: [], water: [], neighborCache: [] };
   var row, col, lat, lon, id;
   for (row = 0; row < grid.rows; row++) {
     lat = -80 + row * grid.step;
@@ -222,6 +222,7 @@ function maritimeHeapPop(heap) {
 }
 
 function maritimeGridNeighbors(grid, id) {
+  if (grid.neighborCache[id]) return grid.neighborCache[id];
   var n = grid.nodes[id], out = [], dr, dc, row, col, next, p;
   for (dr = -1; dr <= 1; dr++) {
     for (dc = -1; dc <= 1; dc++) {
@@ -239,6 +240,7 @@ function maritimeGridNeighbors(grid, id) {
       if (MARITIME_EDGE_CACHE[edgeKey]) out.push(next);
     }
   }
+  grid.neighborCache[id] = out;
   return out;
 }
 
