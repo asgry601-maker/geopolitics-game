@@ -465,6 +465,20 @@ class Handler(BaseHTTPRequestHandler):
             limit = max(0, min(100, limit))
             # فقط فراداده چرخه درخواست؛ متن درخواست و پاسخ نمایش داده نمی‌شود.
             self._json(dict(ok=True, workflow=AI_MANAGER.workflow_snapshot(limit)))
+        elif path == "api/ai/context":
+            query = parse_qs(u.query)
+            provider = (query.get("provider") or [""])[0]
+            role = (query.get("role") or [None])[0]
+            if not provider:
+                self._json(dict(ok=False, error="provider_required"), 400)
+            else:
+                context = AI_MANAGER.provider_context(provider, role)
+                if context is None:
+                    self._json(dict(ok=False, error="provider_or_role_not_allowed"), 403)
+                else:
+                    self._json(dict(ok=True, result=context))
+        elif path == "api/ai/context/status":
+            self._json(dict(ok=True, context=AI_MANAGER.shared_context_snapshot()))
         elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
