@@ -453,6 +453,9 @@ class Handler(BaseHTTPRequestHandler):
                 limit = 50
             limit = max(0, min(100, limit))
             self._json(dict(ok=True, events=AI_MANAGER.recent_events(limit)))
+        elif path == "api/ai/contracts":
+            # قراردادهای خروجی نقش‌ها؛ بدون اطلاعات محرمانه یا دسترسی تغییردهنده.
+            self._json(dict(ok=True, contracts=AI_MANAGER.role_contracts()))
         elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
