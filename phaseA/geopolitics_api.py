@@ -66,6 +66,7 @@ sys.path.insert(0, ENGINE_DIR)
 
 import geopolitics as G  # noqa: E402  (پس از اضافه شدن مسیر)
 import ai_manager as AI_MANAGER  # noqa: E402  (مدیر مرکزی هوش مصنوعی)
+import ai_context_adapter as AI_CONTEXT_ADAPTER  # noqa: E402
 
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
@@ -92,6 +93,14 @@ def get_state(force=False):
         if force or mt != _cache["mtime"] or _cache["state"] is None:
             try:
                 _cache["state"] = G.load()
+                try:
+                    public_context = AI_CONTEXT_ADAPTER.build_public_context(_cache["state"], G)
+                    AI_MANAGER.update_shared_context(
+                        public_context, source="game_engine_adapter")
+                except Exception as context_error:
+                    AI_MANAGER.record_event(
+                        "shared_context_adapter_error",
+                        detail=type(context_error).__name__)
             except Exception:
                 # ذخیره خراب/ناسازگار → سرور هرگز نمی‌میرد؛ state خالی گزارش می‌شود
                 _cache["state"] = None
