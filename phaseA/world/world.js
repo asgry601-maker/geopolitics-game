@@ -328,8 +328,12 @@ function maritimeFindRoute(a, b) {
   var route = searchGrid(maritimeBuildGrid(2.5));
   if (route && maritimeValidateRoute(route)) return route;
   var fineGrid = maritimeBuildGrid(1.25);
-  route = searchGrid(fineGrid);
-  maritimeReleaseFineGrid(fineGrid);
+  try {
+    route = searchGrid(fineGrid);
+  } finally {
+    /* حتی اگر جست‌وجو با خطا متوقف شود، حافظه شبکه دقیق آزاد می‌شود. */
+    maritimeReleaseFineGrid(fineGrid);
+  }
   return route && maritimeValidateRoute(route) ? route : null;
 }
 
