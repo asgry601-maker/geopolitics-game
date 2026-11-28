@@ -28,8 +28,8 @@ var TRADE_SHIP_DATA = [];
 var TRADE_SHIP_TIMER = null;
 var TRADE_SHIP_MAX = 12;
 /* حالت موقتِ آزمایش بصری؛ پس از تأیید خاموش می‌شود تا کشتی‌ها فقط از پیمان‌های واقعی ساخته شوند. */
-var TRADE_SHIPS_DEMO_MODE = false; /* نمایش آزمایشی تا پایان کامل زیرسیستم کشتی‌ها به تعویق افتاده است. */
-var TRADE_SHIPS_RENDER_ENABLED = false; /* قفل نمایش: در مرحله نهایی کشتی‌ها فعال خواهد شد. */
+var TRADE_SHIPS_DEMO_MODE = true; /* آزمایش نهایی بصری: فقط سه کشتی باری غیرنظامی نمایشی نزدیک ایران. */
+var TRADE_SHIPS_RENDER_ENABLED = true; /* نمایش نهایی فعال؛ پس از تست می‌توان حالت نمایشی را خاموش کرد. */
 
 function tradeShipModel() {
   var g = new THREE.Group();
