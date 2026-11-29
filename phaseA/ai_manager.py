@@ -518,8 +518,11 @@ def role_contracts():
 # delivery, so requests can be audited even after a mailbox item is acknowledged.
 import uuid as _uuid
 
-_REQUEST_LIMIT = 200
+_REQUEST_LIMIT = 120
 _REQUEST_TTL_SECONDS = 1800
+_PROVIDER_PENDING_LIMIT = 40
+_PROVIDER_INFLIGHT_LIMIT = 3
+_CAPACITY_REJECTIONS = {"global": 0, "provider": 0}
 _REQUESTS = {}
 # Higher values are delivered first within each provider mailbox.
 # Waiting-time aging prevents low-priority work from being starved.
@@ -668,10 +671,21 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         cutoff = now - _MESSAGE_TTL_SECONDS
         while _MESSAGES and _MESSAGES[0].get("created_at", 0) < cutoff:
             _MESSAGES.popleft()
-        if len(_REQUESTS) >= _REQUEST_LIMIT:
-            oldest = min(_REQUESTS.items(),
-                         key=lambda item: item[1].get("created_at", now))[0]
-            _REQUESTS.pop(oldest, None)
+        active = [
+            item for item in _REQUESTS.values()
+            if item.get("status") in ("queued", "processing")
+        ]
+        if len(active) >= _REQUEST_LIMIT:
+            _CAPACITY_REJECTIONS["global"] += 1
+            return False, "queue_full"
+        provider_pending = sum(
+            1 for item in active
+            if item.get("recipient") == recipient
+            and item.get("status") == "queued"
+        )
+        if provider_pending >= _PROVIDER_PENDING_LIMIT:
+            _CAPACITY_REJECTIONS["provider"] += 1
+            return False, "provider_capacity_reached"
         if len(_MESSAGES) >= _MESSAGE_LIMIT:
             return False, "mailbox_full"
         _REQUESTS[request_id] = request
@@ -694,6 +708,13 @@ def mark_workflow_processing(provider, request_id):
             return False, "recipient_mismatch"
         if request.get("status") != "queued":
             return False, "invalid_status_transition"
+        provider_inflight = sum(
+            1 for item in _REQUESTS.values()
+            if item.get("recipient") == provider
+            and item.get("status") == "processing"
+        )
+        if provider_inflight >= _PROVIDER_INFLIGHT_LIMIT:
+            return False, "provider_busy"
         if now > request.get("deadline", 0):
             request["status"] = "expired"
             request["updated_at"] = now
@@ -824,9 +845,33 @@ def workflow_snapshot(limit=50):
                 1 for item in _REQUESTS.values()
                 if item.get("status") == status
             )
-    return {"active_requests": sum(counts.values()), "counts": counts,
+        active_total = counts["queued"] + counts["processing"]
+        providers = {}
+        for provider in PROVIDER_ROLES:
+            providers[provider] = {
+                "queued": sum(
+                    1 for item in _REQUESTS.values()
+                    if item.get("recipient") == provider
+                    and item.get("status") == "queued"
+                ),
+                "processing": sum(
+                    1 for item in _REQUESTS.values()
+                    if item.get("recipient") == provider
+                    and item.get("status") == "processing"
+                ),
+                "pending_limit": _PROVIDER_PENDING_LIMIT,
+                "inflight_limit": _PROVIDER_INFLIGHT_LIMIT,
+            }
+        capacity = {
+            "active": active_total,
+            "global_limit": _REQUEST_LIMIT,
+            "providers": providers,
+            "rejected_global": _CAPACITY_REJECTIONS["global"],
+            "rejected_provider": _CAPACITY_REJECTIONS["provider"],
+        }
+    return {"active_requests": active_total, "counts": counts,
             "requests": public, "max_requests": _REQUEST_LIMIT,
-            "ttl_seconds": _REQUEST_TTL_SECONDS}
+            "capacity": capacity, "ttl_seconds": _REQUEST_TTL_SECONDS}
 
 
 # Shared, role-filtered game context. Callers must pass already-public,
