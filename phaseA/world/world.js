@@ -3467,6 +3467,21 @@ function renderInbox() {
   for (var i=0;i<messages.length;i++) if (messages[i] && messages[i].status === "unread") unread++;
   if (count) { count.textContent = unread ? String(unread) : ""; count.style.display = unread ? "inline-block" : "none"; }
   if (!list) return;
+  var initiatives = (ST && ST.ai_diplomatic_initiatives) || [];
+  for (var ai=initiatives.length-1;ai>=0;ai--) {
+    var offer=initiatives[ai] || {};
+    if (offer.recipient!==ST.player) continue;
+    var offerStatus=offer.status==="pending"?"در انتظار تصمیم شما":(offer.status==="accepted"?"پذیرفته‌شده":"ردشده");
+    participationHtml += '<div class="inboxCard"><div class="inboxCardHead"><b>'+dashEsc(offer.initiator||"کشور پیشنهاددهنده")+'</b><span>'+offerStatus+'</span></div>';
+    participationHtml += '<div class="inboxCardTitle">'+dashEsc(offer.topic||"پیشنهاد دیپلماتیک جدید")+'</div>';
+    participationHtml += '<div>'+dashEsc(offer.summary||"خلاصه‌ای ثبت نشده است.")+'</div>';
+    participationHtml += '<div class="inboxFutureNote">این پیشنهاد سیاسی/غیرنظامی است و تا تأیید شما هیچ توافقی ایجاد نمی‌کند.</div>';
+    if (offer.status==="pending") {
+      participationHtml += '<button type="button" class="aiInitiativeDecision" data-initiative-id="'+dashEsc(offer.id)+'" data-initiative-decision="accept">پذیرش پیشنهاد</button> ';
+      participationHtml += '<button type="button" class="aiInitiativeDecision" data-initiative-id="'+dashEsc(offer.id)+'" data-initiative-decision="decline">رد پیشنهاد</button>';
+    }
+    participationHtml += '</div>';
+  }
   var proposals = (ST && ST.conflict_participation_proposals) || [];
   for (var pi=proposals.length-1;pi>=0;pi--) {
     var cp=proposals[pi] || {}, incoming=cp.recipient===ST.player, outgoing=cp.initiator===ST.player;
@@ -3484,6 +3499,15 @@ function renderInbox() {
   if (!messages.length) {
     list.innerHTML = participationHtml + '<div class="inboxEmpty">📭 هنوز پیام دیگری دریافت نشده است.</div>';
     bindParticipationInboxButtons(list);
+  var initiativeButtons=list.querySelectorAll(".aiInitiativeDecision");
+  for (var ab=0;ab<initiativeButtons.length;ab++) initiativeButtons[ab].onclick=function(){
+    var btn=this, id=btn.getAttribute("data-initiative-id"), decision=btn.getAttribute("data-initiative-decision");
+    btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/decision",{initiative_id:id,decision:decision},function(res){
+      if(!res||!res.ok){btn.disabled=false;flash((res&&res.error)||"پاسخ پیشنهاد ثبت نشد.");return;}
+      loadState(function(){setInboxOpen(true);flash(decision==="accept"?"پیشنهاد دیپلماتیک پذیرفته شد.":"پیشنهاد دیپلماتیک رد شد.");});
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response)+" — پاسخ پیشنهاد ثبت نشد.");});
+  };
     return;
   }
   for (var j=messages.length-1;j>=0;j--) {
