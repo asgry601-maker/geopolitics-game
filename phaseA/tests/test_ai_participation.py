@@ -673,6 +673,68 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, conversation["id"], "request-current", "R" * 4001)
         self.assertEqual(self.state, before)
 
+    def test_conflict_proposal_reply_is_rejected_after_proposal_is_decided(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "France", "Iran", origin="ai")["proposal"]
+        conversation = ai_participation.start_conflict_proposal_conversation(
+            self.state, proposal["id"])["conversation"]
+        ai_participation.add_conflict_proposal_chat_message(
+            self.state, conversation["id"], "Discuss the political implications.")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "conflict-request")
+        ai_participation.decide_invitation(
+            self.state, proposal["id"], "Iran", "decline")
+        stored = ai_participation.public_player_conversation(
+            self.state, conversation["id"])
+        self.assertEqual(stored["status"], "closed")
+        self.assertIsNone(stored["pending_request_id"])
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "conflict-request", "Late reply.")
+        self.assertEqual(self.state, before)
+
+    def test_inbox_reply_is_rejected_if_source_message_becomes_unreplyable(self):
+        from ai_participation import start_inbox_message_conversation, add_inbox_chat_message
+        self.state["inbox_messages"] = [{
+            "id": "MSG-STALE", "sender_country": "Japan",
+            "message_type": "request", "title": "Peaceful dialogue",
+            "body": "Discuss mediation.", "response_allowed": True,
+        }]
+        conversation = start_inbox_message_conversation(
+            self.state, "MSG-STALE")["conversation"]
+        add_inbox_chat_message(
+            self.state, conversation["id"], "Let's discuss mediation.")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "inbox-request")
+        self.state["inbox_messages"][0]["response_allowed"] = False
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "inbox-request", "Late reply.")
+        self.assertEqual(self.state, before)
+
+    def test_initiative_reply_is_rejected_if_offer_is_no_longer_pending(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        ai_participation.add_player_chat_message(
+            self.state, conversation["id"], "Please clarify the proposal.")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "initiative-request")
+        ai_participation.decide_ai_diplomatic_initiative(
+            self.state, offer["id"], "decline")
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "initiative-request", "Late reply.")
+        self.assertEqual(self.state, before)
+
 
 if __name__ == "__main__":
     unittest.main()
