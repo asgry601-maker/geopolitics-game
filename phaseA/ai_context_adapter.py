@@ -55,11 +55,13 @@ def _is_public_linked_record(state, record):
     sessions = state.get("conversation_sessions")
     if not isinstance(sessions, list):
         return False
-    session = next((
+    matches = [
         item for item in sessions
         if isinstance(item, dict) and item.get("id") == linked_id
-    ), None)
-    return session is not None and _is_public_visibility(session)
+    ]
+    # Duplicate IDs make the visibility owner ambiguous. Fail closed rather
+    # than allowing a public duplicate to mask a confidential session.
+    return len(matches) == 1 and _is_public_visibility(matches[0])
 
 
 def _number(value, default=0.0):
