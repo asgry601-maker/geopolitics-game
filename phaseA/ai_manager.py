@@ -28,7 +28,7 @@ _MESSAGES = deque(maxlen=_MESSAGE_LIMIT)
 PROVIDER_ROLES = {
     "openai": ("quality_monitor",),
     "gemini": ("abstract_conflict_overview",),
-    "deepseek": ("diplomacy", "world_reactions", "news_chat"),
+    "deepseek": ("diplomacy", "world_reactions", "news_chat", "player_chat"),
 }
 
 ENV_KEYS = {
@@ -319,6 +319,10 @@ _ROLE_PAYLOAD_RULES = {
         "category": ("politics", "economy", "society", "diplomacy",
                      "infrastructure", "general"),
     },
+    "player_chat": {
+        "required": ("reply",),
+        "allowed": ("reply", "topic"),
+    },
 }
 
 _ENVELOPE_TYPES = ("request", "response", "notice")
@@ -354,7 +358,7 @@ def validate_role_payload(provider, role, payload):
             if payload[field] not in rule[field]:
                 return False, "invalid_" + field
     for field in ("component", "counterpart", "topic", "proposal_summary",
-                  "public_message", "summary", "headline", "event_id"):
+                  "public_message", "summary", "headline", "event_id", "reply", "topic"):
         if field in payload:
             value = payload[field]
             if not isinstance(value, str) or not value.strip() or len(value) > 2000:
@@ -501,9 +505,13 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
     recipient = str(recipient)
     sender_role = str(sender_role)
     recipient_role = str(recipient_role)
-    if sender not in PROVIDER_ROLES or recipient not in PROVIDER_ROLES:
-        return False, "unknown_provider"
-    if sender_role not in PROVIDER_ROLES[sender]:
+    if sender not in PROVIDER_ROLES and not (sender == "game_engine" and sender_role == "game_runtime"):
+        return False, "unknown_sender"
+    if recipient not in PROVIDER_ROLES:
+        return False, "unknown_recipient"
+    if sender != "game_engine" and sender_role not in PROVIDER_ROLES[sender]:
+        return False, "sender_role_not_allowed"
+    if sender == "game_engine" and sender_role != "game_runtime":
         return False, "sender_role_not_allowed"
     if recipient_role not in PROVIDER_ROLES[recipient]:
         return False, "recipient_role_not_allowed"
