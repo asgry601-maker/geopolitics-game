@@ -125,7 +125,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
         except (TypeError, ValueError):
             isolated_task = None
         if (isinstance(isolated_task, dict)
-                and isolated_task.get("task") == "independent_diplomatic_review"):
+                and isolated_task.get("task") in ("independent_diplomatic_review", "independent_agreement_review")):
             public_context = {}
     import ai_prompt_builder
     prompt_ok, prompt = ai_prompt_builder.build_prompt(
@@ -167,6 +167,7 @@ def recover_pending_diplomatic_workflows(state, engine, limit=20):
         count = 20
     supported = (
         "independent_diplomatic_review",
+        "independent_agreement_review",
         "proactive_diplomatic_initiative",
         "initiative_chat_turn",
         "inbox_message_chat_turn",
@@ -192,7 +193,22 @@ def recover_pending_diplomatic_workflows(state, engine, limit=20):
         try:
             task = None
             conversation_id = None
-            if task_kind == "independent_diplomatic_review":
+            if task_kind == "independent_agreement_review":
+                proposal_id = metadata.get("proposal_id")
+                proposal = next((
+                    record for record in state.get("agreement_proposals", [])
+                    if isinstance(record, dict) and record.get("id") == proposal_id
+                ), None)
+                reviewer = metadata.get("reviewing_country")
+                if (proposal is None or proposal.get("status") != "pending"
+                        or reviewer not in (proposal.get("parties") or [])
+                        or metadata.get("requesting_country") != proposal.get("initiator")
+                        or reviewer in proposal.get("accepted_by", [])
+                        or reviewer in proposal.get("rejected_by", [])):
+                    raise ValueError("agreement_review_no_longer_pending")
+                task = ai_participation.build_agreement_review_task(
+                    state, proposal_id, reviewer)
+            elif task_kind == "independent_diplomatic_review":
                 proposal_id = metadata.get("invitation_id")
                 proposal = next((
                     record for record in state.get("conflict_participation_proposals", [])
