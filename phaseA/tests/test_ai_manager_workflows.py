@@ -1,0 +1,92 @@
+# -*- coding: utf-8 -*-
+"""Offline tests for AI workflow lifecycle guarantees."""
+from __future__ import unicode_literals
+
+import time
+import unittest
+
+import ai_manager
+
+
+class WorkflowLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        with ai_manager._LOCK:
+            ai_manager._REQUESTS.clear()
+            ai_manager._MESSAGES.clear()
+
+    def create_request(self, timeout=60):
+        ok, request = ai_manager.create_workflow_request(
+            "game_engine", "game_runtime", "deepseek", "player_chat",
+            {"scope": "game_only", "prompt": {"messages": []}},
+            timeout_seconds=timeout)
+        self.assertTrue(ok)
+        return request
+
+    def test_processing_claim_is_single_transition(self):
+        request = self.create_request()
+        first = ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])
+        second = ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])
+        self.assertEqual(first, (True, None))
+        self.assertEqual(second, (False, "invalid_status_transition"))
+
+    def test_response_is_bound_to_provider_role_and_single_completion(self):
+        request = self.create_request()
+        self.assertEqual(
+            ai_manager.mark_workflow_processing(
+                "deepseek", request["request_id"]),
+            (True, None))
+        payload = {"reply": "پاسخ آزمایشی"}
+        wrong_provider = ai_manager.submit_workflow_response(
+            "openai", "player_chat", request["correlation_id"], payload)
+        self.assertEqual(wrong_provider, (False, "provider_mismatch"))
+        wrong_role = ai_manager.submit_workflow_response(
+            "deepseek", "news_chat", request["correlation_id"], payload)
+        self.assertEqual(wrong_role, (False, "role_mismatch"))
+        accepted = ai_manager.submit_workflow_response(
+            "deepseek", "player_chat", request["correlation_id"], payload)
+        duplicate = ai_manager.submit_workflow_response(
+            "deepseek", "player_chat", request["correlation_id"], payload)
+        self.assertTrue(accepted[0])
+        self.assertEqual(duplicate, (False, "invalid_status_transition"))
+        self.assertEqual(
+            ai_manager.get_workflow_request(request["request_id"])["status"],
+            "completed")
+
+    def test_retry_preserves_original_timeout_and_requeues_one_message(self):
+        request = self.create_request(timeout=60)
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        before = time.time()
+        ok, reason = ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], "temporary_network_error",
+            retryable=True)
+        self.assertTrue(ok, reason)
+        retried = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(retried["status"], "queued")
+        self.assertEqual(retried["retry_count"], 1)
+        self.assertGreaterEqual(retried["deadline"], before + 59)
+        self.assertLessEqual(retried["deadline"], time.time() + 61)
+        matching = [item for item in ai_manager._MESSAGES
+                    if item["id"] == request["mailbox_message_id"]]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]["status"], "pending")
+
+    def test_expiry_rejects_undelivered_mailbox_item(self):
+        request = self.create_request()
+        with ai_manager._LOCK:
+            ai_manager._REQUESTS[request["request_id"]]["deadline"] = time.time() - 1
+        current = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(current["status"], "expired")
+        message = next(item for item in ai_manager._MESSAGES
+                       if item["id"] == request["mailbox_message_id"])
+        self.assertEqual(message["status"], "rejected")
+        late = ai_manager.submit_workflow_response(
+            "deepseek", "player_chat", request["correlation_id"],
+            {"reply": "دیرهنگام"})
+        self.assertEqual(late, (False, "invalid_status_transition"))
+
+
+if __name__ == "__main__":
+    unittest.main()
