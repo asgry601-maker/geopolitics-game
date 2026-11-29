@@ -142,6 +142,36 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertFalse(staged["may_mutate_game_state"])
 
 
+    def test_retry_exhaustion_acknowledges_message_as_rejected(self):
+        import ai_manager
+
+        ai_manager.poll_messages("deepseek", 30)
+        request_payload = self.payload()
+        ok, workflow = ai_manager.create_workflow_request(
+            "game_engine", "game_runtime", "deepseek", "player_chat",
+            request_payload)
+        self.assertTrue(ok)
+
+        def failing_transport(url, headers, encoded, timeout):
+            raise ai_provider_adapters.ProviderCallError(
+                "network_timeout", True)
+
+        for attempt in range(3):
+            result = ai_provider_adapters.process_pending(
+                "deepseek", limit=1, transport=failing_transport)
+            self.assertEqual(result["failed"], 1)
+            if attempt < 2:
+                self.assertEqual(result["items"][0]["status"], "retry_queued")
+            else:
+                self.assertEqual(result["items"][0]["status"], "failed")
+
+        current = ai_manager.get_workflow_request(workflow["request_id"])
+        self.assertEqual(current["status"], "failed")
+        message = next(item for item in ai_manager._MESSAGES
+                       if item.get("id") == current["mailbox_message_id"])
+        self.assertEqual(message["status"], "rejected")
+
+
     def test_call_provider_uses_injected_transport(self):
         def fake_transport(url, headers, encoded, timeout):
             body = json.loads(encoded.decode("utf-8"))
