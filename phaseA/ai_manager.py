@@ -370,7 +370,8 @@ def validate_role_payload(provider, role, payload):
     if unknown:
         return False, "unknown_fields:" + ",".join(sorted(str(k) for k in unknown))
     for field in ("severity", "overall_status", "response_position", "category",
-                  "request_direction", "support_category", "participation_status"):
+                  "request_direction", "support_category", "participation_status",
+                  "participation_decision"):
         if field in payload and field in rule:
             if payload[field] not in rule[field]:
                 return False, "invalid_" + field
