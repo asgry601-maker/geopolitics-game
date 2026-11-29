@@ -2,6 +2,8 @@
 """Offline tests for AI workflow lifecycle guarantees."""
 from __future__ import unicode_literals
 
+import os
+import tempfile
 import time
 import unittest
 
@@ -373,6 +375,83 @@ class WorkflowLifecycleTests(unittest.TestCase):
             "deepseek", "player_chat", request["correlation_id"],
             {"reply": "دیرهنگام"})
         self.assertEqual(late, (False, "invalid_status_transition"))
+
+
+    def test_workflow_metadata_and_dead_letters_survive_restart_without_payloads(self):
+        old_path = ai_manager._PERSISTENCE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                ok, request = ai_manager.create_workflow_request(
+                    "game_engine", "game_runtime", "deepseek", "player_chat",
+                    {"scope": "game_only", "prompt": "PRIVATE_PROMPT_MARKER"})
+                self.assertTrue(ok)
+                self.assertTrue(ai_manager.mark_workflow_processing(
+                    "deepseek", request["request_id"])[0])
+                self.assertTrue(ai_manager.submit_workflow_response(
+                    "deepseek", "player_chat", request["correlation_id"],
+                    {"reply": "PRIVATE_RESPONSE_MARKER"})[0])
+                failed = self.create_request()
+                self.assertTrue(ai_manager.fail_workflow_request(
+                    "deepseek", failed["request_id"], "network_timeout")[0])
+                with open(path, "r", encoding="utf-8") as handle:
+                    raw = handle.read()
+                self.assertNotIn("PRIVATE_PROMPT_MARKER", raw)
+                self.assertNotIn("PRIVATE_RESPONSE_MARKER", raw)
+                self.assertNotIn('"response"', raw)
+                self.assertNotIn('"content"', raw)
+
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                    ai_manager._MESSAGES.clear()
+                status = ai_manager.configure_persistence(path, load=True)
+                self.assertEqual(status["loaded_requests"], 2)
+                restored = ai_manager.get_workflow_request(request["request_id"])
+                self.assertEqual(restored["status"], "completed")
+                self.assertIsNone(restored["response"])
+                archive = ai_manager.dead_letter_snapshot()
+                self.assertEqual(archive["count"], 1)
+                self.assertEqual(archive["records"][0]["error_code"], "network_timeout")
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
+    def test_restart_marks_unfinished_requests_as_interrupted(self):
+        old_path = ai_manager._PERSISTENCE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                request = self.create_request()
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS[request["request_id"]]["status"] = "processing"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                    ai_manager._MESSAGES.clear()
+                ai_manager.configure_persistence(path, load=True)
+                restored = ai_manager.get_workflow_request(request["request_id"])
+                self.assertEqual(restored["status"], "failed")
+                self.assertEqual(restored["error"], "server_restarted")
+                self.assertEqual(ai_manager.dead_letter_snapshot()["records"][0]["error_code"],
+                                 "server_restarted")
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
+    def test_corrupt_persistence_file_fails_safely(self):
+        old_path = ai_manager._PERSISTENCE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "broken.json")
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("{not-json")
+                status = ai_manager.configure_persistence(path, load=True)
+                self.assertEqual(status["last_error"], "load_failed")
+                self.assertTrue(status["enabled"])
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
 
 
 if __name__ == "__main__":
