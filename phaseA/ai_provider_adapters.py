@@ -418,9 +418,11 @@ def start_workers(poll_interval=1.0):
     with _WORKER_LOCK:
         for provider in ("openai", "gemini", "deepseek"):
             existing = _WORKER_THREADS.get(provider)
+            configured = bool(provider_configuration(provider).get("configured"))
+            ai_manager.set_provider_configured(provider, configured)
             if existing is not None and existing.is_alive():
                 continue
-            if not provider_configuration(provider).get("configured"):
+            if not configured:
                 continue
             thread = threading.Thread(
                 target=_provider_worker,
