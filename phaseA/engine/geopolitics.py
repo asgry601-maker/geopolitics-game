@@ -1464,7 +1464,14 @@ def _refresh_calendar(s):
     for event in s.get("calendar_events") or []:
         if not isinstance(event, dict) or event.get("status") == "cancelled":
             continue
-        linked = get_conversation_session(s, event.get("linked_session_id")) if event.get("linked_session_id") else None
+        linked_id = event.get("linked_session_id")
+        linked = get_conversation_session(s, linked_id) if linked_id else None
+        # رویداد متصل بدون نشست معتبر نباید به‌عنوان موعد زنده باقی بماند.
+        if linked_id and linked is None:
+            event["status"] = "cancelled"
+            event["days_remaining"] = None
+            event["cancel_reason"] = "linked_session_missing"
+            continue
         # نشست فقط پس از تأیید همه طرف‌ها می‌تواند موعد فعال تقویم داشته باشد.
         if linked and linked.get("meeting_status") not in ("confirmed", "due"):
             event["status"] = "cancelled"
