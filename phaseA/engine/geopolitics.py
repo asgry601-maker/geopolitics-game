@@ -1657,6 +1657,58 @@ def decide_conversation_meeting(s, conversation_id, decision, actor_country=None
     return dict(ok=True, confirmed=True, session=session, calendar_event=event)
 
 
+
+def append_conversation_message(s, conversation_id, actor_country, message):
+    """Append one participant message to an active, confirmed meeting thread."""
+    session = get_conversation_session(s, conversation_id)
+    if not session:
+        raise ValueError("نشست موردنظر پیدا نشد.")
+    if not s.get("live_ai_active") or not session.get("chat_enabled") or session.get("meeting_status") != "due":
+        raise ValueError("گفت‌وگوی نشست تا زمان فعال‌شدن موعد و هوش مصنوعی زنده قفل است.")
+    if actor_country not in (session.get("participants") or []):
+        raise ValueError("این کشور عضو نشست نیست.")
+    if actor_country not in (s.get("world") or {}):
+        raise ValueError("کشور فرستنده معتبر نیست.")
+    if not isinstance(message, str):
+        raise ValueError("متن پیام معتبر نیست.")
+    body = message.strip()
+    if not body or len(body) > 2000:
+        raise ValueError("متن پیام باید بین ۱ تا ۲۰۰۰ نویسه باشد.")
+    messages = session.setdefault("messages", [])
+    if not isinstance(messages, list):
+        raise ValueError("ساختار پیام‌های نشست معتبر نیست.")
+    sequence = int(session.get("message_sequence", 0)) + 1
+    session["message_sequence"] = sequence
+    item = {
+        "id": "%s-M%04d" % (conversation_id, sequence),
+        "sender_country": actor_country,
+        "body": body,
+        "date": str(s.get("game_date", ""))[:20],
+        "visibility_mode": session.get("visibility_mode", "public"),
+        "sequence": sequence,
+    }
+    messages.append(item)
+    if len(messages) > 300:
+        del messages[:-300]
+    session["updated_date"] = s.get("game_date", "")
+    return dict(ok=True, message=item, session=session)
+
+
+def get_conversation_messages(s, conversation_id, viewer_country=None):
+    """Return the thread only to a participating country; never publish it as news."""
+    session = get_conversation_session(s, conversation_id)
+    if not session or viewer_country not in (session.get("participants") or []):
+        raise ValueError("نشست یا دسترسی به گفت‌وگو معتبر نیست.")
+    return {
+        "conversation_id": session.get("id"),
+        "topic": session.get("topic"),
+        "meeting_status": session.get("meeting_status"),
+        "chat_enabled": bool(session.get("chat_enabled")),
+        "visibility_mode": session.get("visibility_mode", "public"),
+        "messages": list(session.get("messages") or []),
+    }
+
+
 def reschedule_conversation_meeting(s, conversation_id, new_date, actor_country=None):
     """ثبت درخواست تغییر موعد؛ همه طرف‌ها باید تاریخ تازه را دوباره تأیید کنند."""
     session = get_conversation_session(s, conversation_id)
