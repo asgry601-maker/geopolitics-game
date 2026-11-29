@@ -277,7 +277,8 @@ def run_once(state_loader, engine):
             "queued": int(public_events.get("queued", 0)),
             "rejected": int(public_events.get("rejected", 0)),
         },
-        "proactive_diplomacy": proactive,\n        "meeting_reviews": meeting_reviews,
+        "proactive_diplomacy": proactive,
+        "meeting_reviews": meeting_reviews,
     }
 
 
