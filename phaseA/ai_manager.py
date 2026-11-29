@@ -1015,6 +1015,37 @@ def get_workflow_request(request_id):
         return _copy_workflow_request(request) if request is not None else None
 
 
+def claim_restart_recovery(request_id):
+    """Atomically claim one eligible restart-recovery record."""
+    with _LOCK:
+        request = _REQUESTS.get(str(request_id))
+        if not request or request.get("recovery_action") != "manual_resubmit_required":
+            return None
+        metadata = request.get("task_metadata", {})
+        if metadata.get("task") != "independent_diplomatic_review":
+            return None
+        request["recovery_action"] = "recovery_in_progress"
+        request["updated_at"] = time.time()
+        _persist_state_locked()
+        return _copy_workflow_request(request)
+
+
+def finish_restart_recovery(request_id, action, replacement_request_id=None):
+    """Close a claimed recovery with safe status metadata only."""
+    if action not in ("recovered", "recovery_not_applicable", "recovery_failed"):
+        return False
+    with _LOCK:
+        request = _REQUESTS.get(str(request_id))
+        if not request or request.get("recovery_action") != "recovery_in_progress":
+            return False
+        request["recovery_action"] = action
+        if replacement_request_id:
+            request["replacement_request_id"] = str(replacement_request_id)[:80]
+        request["updated_at"] = time.time()
+        _persist_state_locked()
+        return True
+
+
 def workflow_snapshot(limit=50):
     """Return recent request metadata, excluding request and response bodies."""
     try:
@@ -1044,6 +1075,7 @@ def workflow_snapshot(limit=50):
                 "error": item.get("error"),
                 "recovery_action": item.get("recovery_action"),
                 "recovery_reason": item.get("recovery_reason"),
+                "task_metadata": dict(item.get("task_metadata", {})),
                 "attempt_history": [dict(attempt) for attempt in item.get("attempt_history", [])],
             })
         counts = {}
@@ -1113,6 +1145,11 @@ def _persistence_request_record(request):
             if request.get("error") else None,
         "recovery_action": request.get("recovery_action"),
         "recovery_reason": request.get("recovery_reason"),
+        "task_metadata": {
+            key: str(value)[:120] for key, value in request.get("task_metadata", {}).items()
+            if key in ("task", "invitation_id", "reviewing_country", "requesting_country")
+            and isinstance(value, (str, int))
+        },
     }
 
 
@@ -1232,7 +1269,15 @@ def configure_persistence(path=None, load=True):
                 restored["mailbox_message_id"] = None
                 restored["processing_started_at"] = None
                 restored["response"] = None
-                restored["task_metadata"] = {}
+                metadata = record.get("task_metadata", {})
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                restored["task_metadata"] = {
+                    key: str(value)[:120]
+                    for key, value in metadata.items()
+                    if key in ("task", "invitation_id", "reviewing_country", "requesting_country")
+                    and isinstance(value, (str, int))
+                }
                 restored["error"] = restored.pop("error_code", None)
                 if restored.get("status") in ("queued", "processing"):
                     now = time.time()
