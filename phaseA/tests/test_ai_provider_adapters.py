@@ -84,6 +84,13 @@ class ProviderAdapterTests(unittest.TestCase):
             ai_provider_adapters.extract_provider_payload("deepseek", data),
             {"reply": "ok"})
 
+    def test_provider_configuration_never_exposes_api_key(self):
+        config = ai_provider_adapters.provider_configuration("openai")
+        self.assertTrue(config["configured"])
+        self.assertNotIn("api_key", config)
+        self.assertNotIn("test-openai-key", json.dumps(config))
+
+
     def test_invalid_prompt_scope_is_rejected(self):
         invalid = {"scope": "other", "prompt": self.payload()["prompt"]}
         with self.assertRaises(ai_provider_adapters.ProviderCallError):
