@@ -507,6 +507,29 @@ class WorkflowLifecycleTests(unittest.TestCase):
             ai_manager.configure_persistence(old_path, load=False)
 
 
+    def test_active_recovery_match_uses_stable_diplomatic_identity(self):
+        ok, request = ai_manager.create_workflow_request(
+            "game_engine", "game_runtime", "deepseek", "diplomacy",
+            {"scope": "game_only", "prompt": {"messages": []}},
+            task_metadata={
+                "task": "independent_diplomatic_review",
+                "invitation_id": "invite-123",
+                "reviewing_country": "France",
+                "requesting_country": "Iran",
+                "game_date": "2026-11-29",
+            })
+        self.assertTrue(ok)
+        active = ai_manager.find_active_workflow(
+            "deepseek", "diplomacy", {
+                "task": "independent_diplomatic_review",
+                "invitation_id": "invite-123",
+                "reviewing_country": "France",
+                "requesting_country": "Iran",
+                "game_date": "2026-11-30",
+            })
+        self.assertEqual(active["request_id"], request["request_id"])
+
+
     def test_corrupt_persistence_file_fails_safely(self):
         old_path = ai_manager._PERSISTENCE_PATH
         try:
