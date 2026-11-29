@@ -304,7 +304,7 @@ _ROLE_PAYLOAD_RULES = {
                     "support_category", "participation_status",
                     "participating_countries", "invitation_id",
                     "reviewing_country", "participation_decision",
-                    "decision_summary", "initiating_country", "no_offer"),
+                    "decision_summary", "initiating_country", "no_offer",\n                    "reply", "conversation_id"),
         "participation_decision": ("accept", "decline", "pending"),
         "response_position": ("supportive", "neutral", "opposed", "pending"),
         "request_direction": ("player_requests_ai", "ai_requests_player",
