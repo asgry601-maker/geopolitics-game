@@ -3013,6 +3013,43 @@ function dashSectionHtml(r, isPlayer, tab) {
         h += '<div class="muted small">وضعیت گفت‌وگو: قفل تا فعال‌سازی هوش مصنوعی زنده و رسیدن موعد نشست.</div></div>';
       }
     }
+    if (isPlayer && ST) {
+      var agreementProposals = ST.agreement_proposals || [], agreementSessions = ST.conversation_sessions || [];
+      var visibleAgreementProposals = [];
+      for (var api=0;api<agreementProposals.length;api++) {
+        var ap=agreementProposals[api] || {};
+        if (ap.initiator===ST.player || (ap.parties||[]).indexOf(ST.player)>=0) visibleAgreementProposals.push(ap);
+      }
+      h += '<h4>📑 تاریخچه پیشنهادهای پیمان و اتحاد</h4>';
+      h += '<div class="dashNote">وضعیت هر پیشنهاد بر اساس پاسخ‌های واقعاً ثبت‌شده نمایش داده می‌شود؛ پذیرش یک کشور به‌معنای پذیرش دیگران نیست.</div>';
+      if (!visibleAgreementProposals.length) h += '<div class="dashCard">هنوز پیشنهاد پیمان یا اتحادی ثبت نشده است.</div>';
+      for (var api2=visibleAgreementProposals.length-1, shownAgreements=0;api2>=0 && shownAgreements<25;api2--,shownAgreements++) {
+        var agreement=visibleAgreementProposals[api2] || {};
+        var agreementStatus=agreement.status==='pending'?'در انتظار پاسخ':(agreement.status==='accepted'?'پذیرفته‌شده و فعال':(agreement.status==='rejected'?'ردشده':(agreement.status==='cancelled'?'لغوشده':(agreement.status==='completed'?'تکمیل‌شده':'وضعیت نامشخص'))));
+        var agreementKind=agreement.kind==='pact'?'پیمان':'اتحاد';
+        var linkedAgreementSession=null;
+        if(agreement.conversation_id) for(var asi=0;asi<agreementSessions.length;asi++) if(agreementSessions[asi]&&agreementSessions[asi].id===agreement.conversation_id){linkedAgreementSession=agreementSessions[asi];break;}
+        h += '<div class="dashCard"><div class="row"><b>'+dashEsc(agreementKind)+' · '+dashEsc(agreement.name||agreement.pact_type||agreement.id||'پیشنهاد')+'</b><span class="badge">'+dashEsc(agreementStatus)+'</span></div>';
+        h += '<div>طرف‌ها: '+dashEsc((agreement.parties||[]).join('، ')||'—')+'</div>';
+        h += '<div class="muted small">ثبت: '+dashEsc(agreement.created_date||'—')+' · آخرین تغییر: '+dashEsc(agreement.updated_date||agreement.created_date||'—')+'</div>';
+        if((agreement.accepted_by||[]).length) h += '<div class="muted small">پذیرفته‌اند: '+dashEsc(agreement.accepted_by.join('، '))+'</div>';
+        if((agreement.rejected_by||[]).length) h += '<div class="muted small">رد کرده‌اند: '+dashEsc(agreement.rejected_by.join('، '))+'</div>';
+        if(agreement.conversation_id) h += '<div class="muted small">نشست مرتبط: '+dashEsc(agreement.conversation_id)+(linkedAgreementSession&&linkedAgreementSession.meeting_date?' · تاریخ پیشنهادی نشست: '+dashEsc(linkedAgreementSession.meeting_date):'')+'</div>';
+        if(agreement.status==='pending') h += '<div class="muted small">توافق تا ثبت پاسخ همه طرف‌ها فعال نمی‌شود؛ پاسخ خودکار یا پذیرش ساختگی ثبت نشده است.</div>';
+        h += '</div>';
+      }
+      var agreementEvents=ST.agreement_history||[], shownAgreementEvents=0;
+      if(agreementEvents.length) {
+        h += '<h4>رویدادهای ثبت‌شده توافق‌ها</h4>';
+        for(var aei=agreementEvents.length-1;aei>=0 && shownAgreementEvents<20;aei--) {
+          var ae=agreementEvents[aei]||{}, eventLabels={proposal_created:'پیشنهاد ثبت شد',proposal_accepted:'پیشنهاد پذیرفته شد',proposal_rejected:'پیشنهاد رد شد',pact_cancelled:'پیمان لغو شد',alliance_left:'خروج از اتحاد'};
+          if(ae.actor && ae.actor!==ST.player) continue;
+          h += '<div class="dashCard"><div class="row"><b>'+dashEsc(eventLabels[ae.action]||ae.action||'رویداد توافق')+'</b><span class="muted small">'+dashEsc(ae.date||'—')+'</span></div>';
+          h += '<div class="muted small">شناسه پیشنهاد/توافق: '+dashEsc(ae.proposal_id||ae.agreement_id||'—')+(ae.status?' · وضعیت: '+dashEsc(ae.status):'')+'</div></div>';
+          shownAgreementEvents++;
+        }
+      }
+    }
     if (isPlayer && ST && ST.regime_crisis) {
       var crisis = ST.regime_crisis;
       var crisisLabel = crisis.kind === 'coup_crisis' ? 'بحران کودتا' : (crisis.kind === 'revolution_crisis' ? 'بحران انقلاب' : (crisis.kind === 'revolution' ? 'انقلاب' : 'کودتا'));
