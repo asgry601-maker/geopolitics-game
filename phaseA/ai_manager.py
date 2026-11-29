@@ -1022,12 +1022,28 @@ def claim_restart_recovery(request_id):
         if not request or request.get("recovery_action") != "manual_resubmit_required":
             return None
         metadata = request.get("task_metadata", {})
-        if metadata.get("task") != "independent_diplomatic_review":
+        if metadata.get("task") not in _RECOVERY_TASKS:
             return None
         request["recovery_action"] = "recovery_in_progress"
         request["updated_at"] = time.time()
         _persist_state_locked()
         return _copy_workflow_request(request)
+
+
+def find_active_workflow(provider, role, task_metadata):
+    """Find an existing active request matching stable, allowlisted task identity."""
+    safe = _safe_recovery_task_metadata(task_metadata)
+    if not safe:
+        return None
+    with _LOCK:
+        for request in _REQUESTS.values():
+            if (request.get("recipient") == str(provider)
+                    and request.get("recipient_role") == str(role)
+                    and request.get("status") in ("queued", "processing")
+                    and all(request.get("task_metadata", {}).get(key) == value
+                            for key, value in safe.items())):
+                return _copy_workflow_request(request)
+    return None
 
 
 def finish_restart_recovery(request_id, action, replacement_request_id=None):
@@ -1115,6 +1131,35 @@ def workflow_snapshot(limit=50):
             "capacity": capacity, "ttl_seconds": _REQUEST_TTL_SECONDS}
 
 
+_RECOVERY_TASKS = (
+    "independent_diplomatic_review",
+    "proactive_diplomatic_initiative",
+    "initiative_chat_turn",
+    "inbox_message_chat_turn",
+    "conflict_proposal_chat_turn",
+)
+_RECOVERY_METADATA_KEYS = (
+    "task", "invitation_id", "reviewing_country", "requesting_country",
+    "initiating_country", "counterpart", "conversation_id", "initiative_id",
+    "inbox_message_id", "message_type", "proposal_id", "game_date",
+)
+
+
+def _safe_recovery_task_metadata(metadata):
+    """Persist only bounded identifiers needed to rebuild approved diplomacy tasks."""
+    if not isinstance(metadata, dict):
+        return {}
+    safe = {}
+    for key in _RECOVERY_METADATA_KEYS:
+        value = metadata.get(key)
+        if not isinstance(value, str) or not value or len(value) > 120:
+            continue
+        if key == "task" and value not in _RECOVERY_TASKS:
+            continue
+        safe[key] = value
+    return safe
+
+
 def _persistence_request_record(request):
     """Build a strict allowlist record; prompts, responses and raw errors never persist."""
     return {
@@ -1145,11 +1190,8 @@ def _persistence_request_record(request):
             if request.get("error") else None,
         "recovery_action": request.get("recovery_action"),
         "recovery_reason": request.get("recovery_reason"),
-        "task_metadata": {
-            key: str(value)[:120] for key, value in request.get("task_metadata", {}).items()
-            if key in ("task", "invitation_id", "reviewing_country", "requesting_country")
-            and isinstance(value, (str, int))
-        },
+        "task_metadata": _safe_recovery_task_metadata(
+            request.get("task_metadata", {})),
     }
 
 
@@ -1272,12 +1314,7 @@ def configure_persistence(path=None, load=True):
                 metadata = record.get("task_metadata", {})
                 if not isinstance(metadata, dict):
                     metadata = {}
-                restored["task_metadata"] = {
-                    key: str(value)[:120]
-                    for key, value in metadata.items()
-                    if key in ("task", "invitation_id", "reviewing_country", "requesting_country")
-                    and isinstance(value, (str, int))
-                }
+                restored["task_metadata"] = _safe_recovery_task_metadata(metadata)
                 restored["error"] = restored.pop("error_code", None)
                 if restored.get("status") in ("queued", "processing"):
                     now = time.time()
