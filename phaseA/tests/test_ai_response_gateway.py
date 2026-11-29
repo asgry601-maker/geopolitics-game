@@ -318,6 +318,117 @@ class GatewayTests(unittest.TestCase):
         finally:
             ai_manager.configure_persistence(old_path, load=False)
 
+    def test_restart_recovery_rebuilds_diplomatic_chat_and_rebinds_conversation(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        old_path = ai_manager._PERSISTENCE_PATH
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {
+                "Iran": {"eco": 100, "stab": 70, "money": 50, "region": "West"},
+                "Japan": {"eco": 90, "stab": 65, "money": 40, "region": "West"},
+            },
+        }
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "chat-workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                offer = ai_participation.create_ai_diplomatic_initiative(
+                    state, {
+                        "initiating_country": "Japan", "counterpart": "Iran",
+                        "support_category": "mediation", "topic": "Peaceful talks",
+                        "proposal_summary": "Discuss peaceful diplomatic options.",
+                    })["initiative"]
+                conversation = ai_participation.start_initiative_conversation(
+                    state, offer["id"])["conversation"]
+                task = ai_participation.add_player_chat_message(
+                    state, conversation["id"], "Can we discuss peaceful terms?")
+                ok, original = ai_response_gateway.create_internal_request(
+                    "deepseek", "diplomacy", state, DummyEngine(),
+                    task_input=json.dumps(task), timeout_seconds=300)
+                self.assertTrue(ok)
+                ai_participation.set_chat_pending_request(
+                    state, conversation["id"], original["request_id"])
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS[original["request_id"]]["status"] = "queued"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._MESSAGES.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                ai_manager.configure_persistence(path, load=True)
+                recovered = ai_response_gateway.recover_pending_diplomatic_workflows(
+                    state, DummyEngine())
+                self.assertEqual(recovered["recovered"], 1)
+                self.assertTrue(recovered["state_updated"])
+                replacement_id = recovered["items"][0]["replacement_request_id"]
+                saved = ai_participation.public_player_conversation(
+                    state, conversation["id"])
+                self.assertEqual(saved["pending_request_id"], replacement_id)
+                self.assertEqual(
+                    ai_manager.get_workflow_request(replacement_id)["status"],
+                    "queued")
+                second = ai_response_gateway.recover_pending_diplomatic_workflows(
+                    state, DummyEngine())
+                self.assertEqual(second["recovered"], 0)
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
+    def test_restart_recovery_rebuilds_current_day_proactive_political_review(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        old_path = ai_manager._PERSISTENCE_PATH
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {
+                "Iran": {"eco": 100, "stab": 70, "money": 50, "region": "West"},
+                "Brazil": {"eco": 90, "stab": 65, "money": 40, "region": "West"},
+            },
+        }
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "initiative-workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                task = ai_participation.build_proactive_diplomacy_task(
+                    state, "Brazil")
+                ok, original = ai_response_gateway.create_internal_request(
+                    "deepseek", "diplomacy", state, DummyEngine(),
+                    task_input=json.dumps(task), timeout_seconds=300)
+                self.assertTrue(ok)
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS[original["request_id"]]["status"] = "queued"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._MESSAGES.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                ai_manager.configure_persistence(path, load=True)
+                recovered = ai_response_gateway.recover_pending_diplomatic_workflows(
+                    state, DummyEngine())
+                self.assertEqual(recovered["recovered"], 1)
+                replacement_id = recovered["items"][0]["replacement_request_id"]
+                self.assertEqual(
+                    ai_manager.get_workflow_request(replacement_id)["recipient_role"],
+                    "diplomacy")
+                second = ai_response_gateway.recover_pending_diplomatic_workflows(
+                    state, DummyEngine())
+                self.assertEqual(second["recovered"], 0)
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
+
     def test_internal_workflow_cannot_create_player_chat(self):
         self.assertEqual(
             ai_response_gateway.create_internal_request(
