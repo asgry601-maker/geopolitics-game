@@ -32,6 +32,13 @@ class ScopeGuardTests(unittest.TestCase):
 
 
 class GatewayTests(unittest.TestCase):
+    def test_player_chat_cannot_use_another_provider_role(self):
+        ok, reason = ai_response_gateway.create_player_request(
+            "deepseek", "news_chat", "خبرهای بازی چیست؟",
+            {"game_active": True})
+        self.assertFalse(ok)
+        self.assertEqual(reason, "player_chat_role_required")
+
     def test_request_scope_and_response_staging(self):
         ok, request = ai_response_gateway.create_player_request(
             "deepseek", "player_chat",
