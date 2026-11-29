@@ -993,7 +993,25 @@ class Handler(BaseHTTPRequestHandler):
                         current, current.get("player"), body.get("country"),
                         origin="player")
                     G.save(current)
-                self._json(dict(result, state=api_state(get_state(True))))
+                    review_task = AI_PARTICIPATION.build_independent_review_task(
+                        current, result.get("proposal"))
+                    review_ok, review_workflow = AI_RESPONSE_GATEWAY.create_internal_request(
+                        "deepseek", "diplomacy", current, G,
+                        task_input=json.dumps(
+                            review_task, ensure_ascii=False,
+                            separators=(",", ":")),
+                        timeout_seconds=180)
+                    if not review_ok:
+                        AI_MANAGER.record_event(
+                            "ai_country_review_queue_failed",
+                            provider="deepseek", detail=str(review_workflow))
+                self._json(dict(
+                    result,
+                    ai_review_queued=bool(review_ok),
+                    ai_review_request_id=(
+                        review_workflow.get("request_id")
+                        if review_ok and isinstance(review_workflow, dict) else None),
+                    state=api_state(get_state(True))))
             except ValueError as exc:
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
