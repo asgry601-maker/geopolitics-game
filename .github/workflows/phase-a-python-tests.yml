@@ -15,7 +15,7 @@ permissions:
 jobs:
   unit-tests:
     name: Python 3.8 unit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     defaults:
       run:
         working-directory: phaseA
