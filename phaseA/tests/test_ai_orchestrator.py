@@ -205,5 +205,44 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(result["reason"], "live_ai_inactive")
         create.assert_not_called()
 
+
+    def test_due_meeting_chat_queues_one_reply_per_ai_participant(self):
+        state = {
+            "player": "Iran", "game_date": "2099-12-31",
+            "live_ai_active": True,
+            "world": {"Iran": {}, "France": {}, "Japan": {}},
+            "conversation_sessions": [{
+                "id": "CONV-CHAT-2",
+                "participants": ["Iran", "France", "Japan"],
+                "meeting_status": "due", "chat_enabled": True,
+                "visibility_mode": "confidential", "topic": "Trade talks",
+                "messages": [{
+                    "id": "CONV-CHAT-2-M0001", "sender_country": "Iran",
+                    "body": "Can we discuss civilian trade?", "sequence": 1,
+                }],
+            }],
+        }
+        queued = []
+        def create_request(provider, role, game_state, engine,
+                           task_input=None, timeout_seconds=180):
+            import json
+            queued.append(json.loads(task_input))
+            return True, {"request_id": "chat-" + queued[-1]["responding_country"]}
+        with mock.patch.object(
+                ai_orchestrator.ai_provider_adapters, "provider_configuration",
+                return_value={"configured": True}), mock.patch.object(
+                ai_orchestrator.ai_manager, "find_workflow_by_identity",
+                return_value=None), mock.patch.object(
+                ai_orchestrator.ai_response_gateway, "create_internal_request",
+                side_effect=create_request):
+            result = ai_orchestrator._schedule_due_meeting_chat_turns(
+                state, DummyEngine())
+        self.assertEqual(result["queued"], 2)
+        self.assertEqual(
+            {item["responding_country"] for item in queued}, {"France", "Japan"})
+        self.assertTrue(all(item["task"] == "meeting_chat_turn" for item in queued))
+        self.assertTrue(all(item["visibility_mode"] == "confidential" for item in queued))
+
+
 if __name__ == "__main__":
     unittest.main()
