@@ -1086,6 +1086,14 @@ function loadState(after) {
   getJSON('api/state', function (s) {
     applyLoadedState(s);
     if (after) after(true);
+    // دریافت پیشنهادهای دیپلماتیک DeepSeek و ثبت آن‌ها در صندوق دعوت‌ها.
+    // این مسیر فقط وضعیت سیاسی انتزاعی را همگام می‌کند و هیچ اثر نظامی ندارد.
+    getJSON('api/conflict-participation/invitations', function (sync) {
+      if (sync && sync.ok && sync.created && sync.created.length) {
+        if (sync.state) applyLoadedState(sync.state);
+        flash('یک دعوت‌نامه دیپلماتیک جدید دریافت شد؛ برای بررسی وضعیت آن پنل بازی را باز کن.');
+      }
+    }, function () {});
   }, function (st, tx) {
     flash(netErrMsg(st, tx) + ' — وضعیت بازی دریافت نشد.');
     if (after) after(false);
