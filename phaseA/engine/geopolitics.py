@@ -1447,6 +1447,9 @@ def register_calendar_item(s, title, due_date, category="general", source="syste
             "linked_session_id":linked_session_id, "participants":list(participants or []),
             "details":safe_details}
     events.append(item)
+    for proposal in s.get("agreement_proposals") or []:
+        if isinstance(proposal, dict) and proposal.get("conversation_id") == linked_session_id:
+            _sync_agreement_calendar_link(s, proposal)
     if len(events) > 500:
         del events[:-500]
     return item
@@ -1480,6 +1483,38 @@ def _refresh_calendar(s):
             linked["chat_enabled"] = bool(s.get("live_ai_active") and due <= current)
             linked["live_ai_status"] = ("ready" if linked["chat_enabled"] else
                 ("locked_until_meeting_date" if s.get("live_ai_active") and due > current else "locked_until_phase_f"))
+
+
+def _sync_agreement_calendar_link(s, proposal):
+    """Mirror agreement state onto its linked session and calendar item without
+    changing the independent meeting lifecycle or accepting anything by date."""
+    if not isinstance(proposal, dict):
+        return None
+    conversation_id = proposal.get("conversation_id")
+    if not conversation_id:
+        return None
+    session = get_conversation_session(s, conversation_id)
+    if not session:
+        return None
+    proposal_id = proposal.get("id")
+    status = proposal.get("status", "pending")
+    session["agreement_proposal_id"] = proposal_id
+    session["agreement_status"] = status
+    session["agreement_updated_date"] = proposal.get("updated_date", s.get("game_date", ""))
+    event = None
+    event_id = session.get("calendar_event_id")
+    for candidate in s.get("calendar_events") or []:
+        if not isinstance(candidate, dict):
+            continue
+        if ((event_id and candidate.get("id") == event_id)
+                or candidate.get("linked_session_id") == conversation_id):
+            event = candidate
+            break
+    if event is not None:
+        event["agreement_proposal_id"] = proposal_id
+        event["agreement_status"] = status
+        event["agreement_updated_date"] = session["agreement_updated_date"]
+    return event
 
 
 def decide_conversation_meeting(s, conversation_id, decision, actor_country=None):
@@ -2436,6 +2471,7 @@ def submit_agreement_proposal(s, kind, parties, pact_type="non_aggression",
         linked_session["agreement_proposal_id"] = proposal["id"]
         linked_session["agreement_status"] = "pending"
         linked_session["updated_date"] = today
+        _sync_agreement_calendar_link(s, proposal)
     s.setdefault("agreement_history", []).append({
         "date": today, "action": "proposal_created", "proposal_id": proposal["id"],
         "kind": kind, "parties": list(clean), "actor": s.get("player"),
@@ -2526,6 +2562,7 @@ def _apply_agreement_party_decision(s, proposal, actor, decision, source="player
         linked["agreement_proposal_id"] = proposal.get("id")
         linked["agreement_status"] = proposal.get("status")
         linked["updated_date"] = today
+        _sync_agreement_calendar_link(s, proposal)
     s.setdefault("agreement_history", []).append({
         "date": today, "action": action, "proposal_id": proposal.get("id"),
         "actor": actor, "decision_source": source, "status": proposal.get("status"),
