@@ -713,7 +713,7 @@ class Handler(BaseHTTPRequestHandler):
                                 and content.get("message_type") == source_message.get("message_type")
                                 and content.get("topic") == str(source_message.get("title") or "درخواست دیپلماتیک")[:160]
                             )
-                        else:
+                        elif conversation.get("conversation_type") == "initiative":
                             initiative = next((
                                 item for item in current.get("ai_diplomatic_initiatives", [])
                                 if isinstance(item, dict)
@@ -727,8 +727,13 @@ class Handler(BaseHTTPRequestHandler):
                                 and metadata.get("counterpart") == conversation.get("player_country")
                                 and metadata.get("initiative_id") == conversation.get("initiative_id")
                                 and initiative is not None
+                                and initiative.get("status") == "pending"
+                                and initiative.get("initiator") == conversation.get("ai_country")
+                                and initiative.get("recipient") == conversation.get("player_country")
                                 and content.get("topic") == initiative.get("topic")
                             )
+                        else:
+                            identity_ok = False
                         if identity_ok:
                             try:
                                 updated = AI_PARTICIPATION.record_ai_chat_reply(
