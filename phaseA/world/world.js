@@ -2814,11 +2814,19 @@ function dashSectionHtml(r, isPlayer, tab) {
       var ps=pending[pi]||{};
       if (ps.meeting_status==='pending_ai_acceptance' || ps.meeting_status==='pending_player_acceptance') {
         waiting++;
-        h += '<div class="dashCard"><div class="row"><b>پیشنهاد نشست · '+dashEsc(ps.id||'')+'</b><span class="badge">در انتظار پاسخ</span></div>';
+        var pendingStatus = ps.meeting_status==='pending_player_acceptance' ?
+          'در انتظار تصمیم بازیکن' : 'در انتظار پاسخ کشورهای طرف';
+        h += '<div class="dashCard"><div class="row"><b>پیشنهاد نشست · '+dashEsc(ps.id||'')+'</b><span class="badge">'+pendingStatus+'</span></div>';
         var pendingLeft=ps.meeting_date?calendarDaysRemaining(ps.meeting_date):null;
         h += '<div>'+dashEsc(ps.topic||'نشست دیپلماتیک')+' · تاریخ پیشنهادی: '+dashEsc(ps.meeting_date||'—')+'</div>';
-        if(pendingLeft!==null) h += '<div class="muted small">'+(pendingLeft===0?'تاریخ پیشنهادی فرا رسیده است':'تا تاریخ پیشنهادی: '+pendingLeft+' روز')+'</div>';
-        h += '<div class="muted small">'+dashEsc((ps.participants||[]).join('، '))+' · تا پذیرش همه طرف‌ها در تقویم قطعی نمی‌شود.</div></div>';
+        if(pendingLeft!==null) {
+          var pendingDateState = ps.meeting_date < (ST && ST.game_date ? ST.game_date : '') ?
+            'تاریخ پیشنهادی گذشته است؛ نشست هنوز قطعی نشده' :
+            (pendingLeft===0?'تاریخ پیشنهادی امروز است':'تا تاریخ پیشنهادی: '+pendingLeft+' روز');
+          h += '<div class="muted small">'+pendingDateState+'</div>';
+        }
+        h += meetingPartyStatusHtml(ps);
+        h += '<div class="muted small">این نشست تا پذیرش همه طرف‌ها وارد موعدهای قطعی تقویم نمی‌شود.</div></div>';
       }
     }
     if (!waiting) h += '<div class="muted small">پیشنهاد نشستِ در انتظار پاسخ وجود ندارد.</div>';
