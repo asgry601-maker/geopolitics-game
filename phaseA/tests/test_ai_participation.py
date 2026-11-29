@@ -435,8 +435,11 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             })["initiative"]
         conversation = ai_participation.start_initiative_conversation(
             self.state, offer["id"])["conversation"]
+        stored_conversation = next(
+            item for item in self.state["ai_diplomatic_conversations"]
+            if item["id"] == conversation["id"])
         for index in range(4):
-            conversation["messages"].append({
+            stored_conversation["messages"].append({
                 "id": str(index), "sender": "player" if index % 2 == 0 else "ai",
                 "country": "Japan", "text": "H" * 1000,
                 "created_date": "2026-11-29",
