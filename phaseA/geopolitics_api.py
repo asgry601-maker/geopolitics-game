@@ -616,6 +616,15 @@ class Handler(BaseHTTPRequestHandler):
                                         detail=str(content.get("initiating_country"))[:80])
                             elif (isinstance(content, dict)
                                     and content.get("invitation_id")):
+                                task_meta = workflow.get("task_metadata") or {}
+                                if (task_meta.get("task") != "independent_diplomatic_review"
+                                        or task_meta.get("invitation_id")
+                                        != content.get("invitation_id")
+                                        or task_meta.get("reviewing_country")
+                                        != content.get("reviewing_country")
+                                        or task_meta.get("requesting_country")
+                                        != content.get("counterpart")):
+                                    raise ValueError("independent_review_identity_mismatch")
                                 result = AI_PARTICIPATION.record_ai_review_decision(
                                     current,
                                     content.get("invitation_id"),
@@ -623,7 +632,8 @@ class Handler(BaseHTTPRequestHandler):
                                     content.get("participation_decision"),
                                     content.get("decision_summary", ""),
                                     requesting_country=content.get("counterpart"))
-                                created.append(result.get("proposal"))
+                                if not result.get("duplicate"):
+                                    created.append(result.get("proposal"))
                                 AI_MANAGER.record_event(
                                     "ai_country_review_recorded",
                                     provider="deepseek",
