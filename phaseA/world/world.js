@@ -2417,6 +2417,26 @@ function agreementPartyStatusHtml(proposal) {
   return h + '</div>';
 }
 
+/* نمایش وضعیت پاسخ هر کشور به نشست و تاریخ ثبت پاسخ */
+function meetingPartyStatusHtml(session) {
+  var parties = session && session.participants ? session.participants : [];
+  var decisions = session && session.meeting_party_decisions ? session.meeting_party_decisions : {};
+  var accepted = session && session.meeting_accepted_by ? session.meeting_accepted_by : [];
+  var h = '<div class="muted small" style="margin-top:6px">پاسخ جداگانه کشورهای شرکت‌کننده:</div>';
+  var i, country, item, decision, label, dateText;
+  if (!parties.length) return h + '<div class="muted small">فهرست طرف‌های نشست موجود نیست.</div>';
+  h += '<div class="dashCard small" style="margin-top:4px">';
+  for (i=0;i<parties.length;i++) {
+    country = parties[i];
+    item = decisions[country] || null;
+    decision = item && item.decision ? item.decision : (accepted.indexOf(country)>=0 ? 'accept' : '');
+    label = decision === 'accept' ? 'پذیرفته' : (decision === 'reject' ? 'رد کرده' : 'در انتظار پاسخ');
+    dateText = item && item.date ? ' · تاریخ پاسخ: ' + dashEsc(item.date) : '';
+    h += '<div class="row"><span>' + dashEsc(country) + '</span><span class="muted">' + label + dateText + '</span></div>';
+  }
+  return h + '</div>';
+}
+
 /* ---------- پیمان‌های فعال: نمایش از داده پایدار موتور ---------- */
 function pactTypeLabel(type) {
   var labels = {
@@ -2781,7 +2801,12 @@ function dashSectionHtml(r, isPlayer, tab) {
       h += '<div class="dashCard"><div class="row"><b>'+dashEsc(ce.title||'رویداد زمان‌بندی‌شده')+'</b><span class="badge">'+dashEsc(status)+'</span></div>';
       h += '<div>تاریخ: '+dashEsc(dueText)+' · دسته: '+dashEsc(ce.category||'عمومی')+'</div>';
       if (ce.participants && ce.participants.length) h += '<div class="muted small">طرف‌ها: '+dashEsc(ce.participants.join('، '))+'</div>';
-      if (ce.linked_session_id) h += '<div class="muted small">نشست مرتبط: '+dashEsc(ce.linked_session_id)+'</div>';
+      if (ce.linked_session_id) {
+        h += '<div class="muted small">نشست مرتبط: '+dashEsc(ce.linked_session_id)+'</div>';
+        var linkedMeeting = null, calendarSessions = (ST && ST.conversation_sessions) || [];
+        for (var lmi=0;lmi<calendarSessions.length;lmi++) if (calendarSessions[lmi] && calendarSessions[lmi].id===ce.linked_session_id) { linkedMeeting=calendarSessions[lmi]; break; }
+        if (linkedMeeting) h += meetingPartyStatusHtml(linkedMeeting);
+      }
       h += '</div>';
     }
     var waiting=0;
@@ -3033,6 +3058,7 @@ function dashSectionHtml(r, isPlayer, tab) {
         h += '<div class="row"><b>وضعیت پیشنهاد:</b><span class="badge">'+dashEsc(meetingStatus)+'</span></div>';
         h += '<div>موضوع: '+dashEsc(session.topic || 'گفت‌وگوی دیپلماتیک')+'</div>';
         h += '<div>کشورها: '+dashEsc((session.participants || []).join('، '))+'</div>';
+        h += meetingPartyStatusHtml(session);
         h += '<div class="muted small">نوع: '+dashEsc(typeLabels[session.negotiation_type] || session.negotiation_type || '—')+' · انتشار: '+dashEsc(visibilityLabels[session.visibility_mode] || session.visibility_mode || '—')+' · تاریخ پیشنهادی: '+dashEsc(session.meeting_date || '—')+'</div>';
         if(session.meeting_date && meetingLeft!==null) h += '<div class="muted small">'+(meetingLeft===0?'موعد فرا رسیده':'باقی‌مانده تا نشست: '+meetingLeft+' روز')+'</div>';
         if(waitingForAI) h += '<div class="muted small">پاسخ کشور مقابل پس از فعال‌سازی هوش مصنوعی زنده قابل ثبت خواهد بود.</div>';
