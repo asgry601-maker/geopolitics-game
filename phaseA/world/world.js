@@ -3912,8 +3912,25 @@ function renderAIWorkflowMonitor(data) {
   var health = data && data.health ? data.health : {};
   var orchestrator = health.orchestrator || {};
   var workers = health.provider_workers || {};
+  var capacity = workflow.capacity || {};
+  var providerCapacity = capacity.providers || {};
+  var providerParts = [], providerName, providerInfo;
+  for (providerName in providerCapacity) {
+    if (Object.prototype.hasOwnProperty.call(providerCapacity, providerName)) {
+      providerInfo = providerCapacity[providerName] || {};
+      providerParts.push(providerName + ": " + (providerInfo.queued || 0) +
+        "/" + (providerInfo.pending_limit || 0) + " صف، " +
+        (providerInfo.processing || 0) + "/" + (providerInfo.inflight_limit || 0) + " فعال");
+    }
+  }
+  var saturation = capacity.global_limit && capacity.active >= capacity.global_limit
+    ? "ظرفیت کلی تکمیل است؛ درخواست تازه پذیرفته نمی‌شود."
+    : "ظرفیت کلی: " + (capacity.active || 0) + "/" + (capacity.global_limit || workflow.max_requests || "—");
   var lines = [
     "هماهنگ‌کننده خودکار: " + (orchestrator.running ? "فعال" : "غیرفعال"),
+    saturation,
+    "ظرفیت کشورها/ارائه‌دهندگان: " + (providerParts.join(" · ") || "در دسترس نیست"),
+    "رد به علت ظرفیت: کلی " + (capacity.rejected_global || 0) + " · ارائه‌دهنده " + (capacity.rejected_provider || 0),
     "در صف: " + (counts.queued || 0) + " · در حال پردازش: " + (counts.processing || 0),
     "تکمیل‌شده: " + (counts.completed || 0) + " · ناموفق: " + (counts.failed || 0) + " · منقضی: " + (counts.expired || 0),
     "کارگرها — OpenAI: " + (workers.openai ? "فعال" : "متوقف") +
