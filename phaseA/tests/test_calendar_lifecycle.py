@@ -492,6 +492,35 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertFalse(session["chat_enabled"])
         self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
 
+    def test_agreement_decision_does_not_mutate_ambiguous_duplicate_sessions(self):
+        session = {
+            "id": "CONV-AMBIGUOUS-DECISION",
+            "participants": ["Iran", "France"],
+            "meeting_status": "confirmed",
+        }
+        duplicate = dict(session)
+        proposal = {
+            "id": "AGR-AMBIGUOUS-DECISION", "kind": "pact",
+            "pact_type": "trade", "parties": ["Iran", "France"],
+            "initiator": "Iran", "status": "pending",
+            "accepted_by": ["Iran"], "rejected_by": [],
+            "conversation_id": session["id"], "terms": {},
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "conversation_sessions": [session, duplicate],
+            "agreement_proposals": [proposal], "agreement_history": [],
+            "agreement_sequence": 1, "pact_records": [], "alliance_records": [],
+            "pacts": [], "allies": [],
+        }
+        self.assertIsNone(geopolitics.get_conversation_session(
+            state, "CONV-AMBIGUOUS-DECISION"))
+        geopolitics.record_ai_agreement_decision(
+            state, proposal["id"], "France", "accept")
+        self.assertEqual(proposal["status"], "accepted")
+        self.assertNotIn("agreement_status", session)
+        self.assertNotIn("agreement_status", duplicate)
+
     def test_agreement_proposal_rejects_ambiguous_duplicate_session_ids(self):
         session = {
             "id": "CONV-DUPLICATE", "participants": ["Iran", "France"],
