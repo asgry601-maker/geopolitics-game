@@ -11,6 +11,7 @@ import json
 import os
 import time
 import socket
+import threading
 from urllib import request as urlrequest
 from urllib import error as urlerror
 
@@ -349,3 +350,52 @@ def process_all_pending(limit_per_provider=5, transport=None):
     """Process each provider independently; one provider failure never blocks others."""
     return dict((provider, process_pending(provider, limit_per_provider, transport))
                 for provider in ("openai", "gemini", "deepseek"))
+
+
+_WORKER_LOCK = threading.RLock()
+_WORKER_THREADS = {}
+_WORKER_STOP = threading.Event()
+
+
+def _provider_worker(provider, poll_interval):
+    """Independent daemon worker; failures in one provider do not stop others."""
+    while not _WORKER_STOP.is_set():
+        try:
+            process_pending(provider, limit=2)
+        except Exception:
+            ai_manager.report_provider_failure(
+                provider, "worker_internal_error", True)
+        _WORKER_STOP.wait(poll_interval)
+
+
+def start_workers(poll_interval=1.0):
+    """Start one isolated worker for each provider with a local API key."""
+    try:
+        interval = max(0.25, min(float(poll_interval), 10.0))
+    except (TypeError, ValueError):
+        interval = 1.0
+    started = []
+    with _WORKER_LOCK:
+        for provider in ("openai", "gemini", "deepseek"):
+            existing = _WORKER_THREADS.get(provider)
+            if existing is not None and existing.is_alive():
+                continue
+            if not provider_configuration(provider).get("configured"):
+                continue
+            thread = threading.Thread(
+                target=_provider_worker,
+                args=(provider, interval),
+                name="ai-provider-" + provider,
+            )
+            thread.daemon = True
+            _WORKER_THREADS[provider] = thread
+            thread.start()
+            started.append(provider)
+    return started
+
+
+def worker_status():
+    """Return worker names and liveness only; no credentials or prompt data."""
+    with _WORKER_LOCK:
+        return dict((name, bool(thread.is_alive()))
+                    for name, thread in _WORKER_THREADS.items())
