@@ -657,25 +657,50 @@ class Handler(BaseHTTPRequestHandler):
                         workflow = AI_MANAGER.get_workflow_request(request_id)
                         content = staged.get("content") or {}
                         metadata = (workflow or {}).get("task_metadata") or {}
-                        if (not isinstance(content, dict)
-                                or not isinstance(workflow, dict)
-                                or workflow.get("recipient") != "deepseek"
-                                or workflow.get("recipient_role") != "diplomacy"
-                                or workflow.get("status") != "completed"
-                                or metadata.get("task") != "initiative_chat_turn"
-                                or metadata.get("conversation_id") != conversation_id
-                                or metadata.get("initiating_country") != conversation.get("ai_country")
-                                or metadata.get("counterpart") != conversation.get("player_country")
-                                or metadata.get("initiative_id") != conversation.get("initiative_id")
-                                or content.get("conversation_id") != conversation_id):
-                            raise ValueError("chat_workflow_identity_mismatch")
-                        updated = AI_PARTICIPATION.record_ai_chat_reply(
-                            current, conversation_id, request_id, content.get("reply"))
+                        initiative = next((
+                            item for item in current.get("ai_diplomatic_initiatives", [])
+                            if isinstance(item, dict)
+                            and item.get("id") == conversation.get("initiative_id")
+                        ), None)
+                        identity_ok = (
+                            isinstance(content, dict)
+                            and isinstance(workflow, dict)
+                            and workflow.get("request_id") == request_id
+                            and workflow.get("sender") == "game_engine"
+                            and workflow.get("sender_role") == "game_runtime"
+                            and workflow.get("recipient") == "deepseek"
+                            and workflow.get("recipient_role") == "diplomacy"
+                            and workflow.get("status") == "completed"
+                            and metadata.get("task") == "initiative_chat_turn"
+                            and metadata.get("conversation_id") == conversation_id
+                            and metadata.get("initiating_country") == conversation.get("ai_country")
+                            and metadata.get("counterpart") == conversation.get("player_country")
+                            and metadata.get("initiative_id") == conversation.get("initiative_id")
+                            and content.get("conversation_id") == conversation_id
+                            and content.get("counterpart") == conversation.get("player_country")
+                            and initiative is not None
+                            and content.get("topic") == initiative.get("topic")
+                            and isinstance(content.get("reply"), str)
+                            and bool(content.get("reply").strip())
+                            and len(content.get("reply")) <= 4000
+                        )
+                        if identity_ok:
+                            try:
+                                updated = AI_PARTICIPATION.record_ai_chat_reply(
+                                    current, conversation_id, request_id,
+                                    content.get("reply"))
+                                conversation = updated
+                                reply_received = True
+                            except ValueError:
+                                identity_ok = False
+                        if not identity_ok:
+                            # A completed but malformed/mismatched response is terminal:
+                            # release the chat for a retry instead of polling forever.
+                            conversation["pending_request_id"] = None
+                            conversation["last_error"] = "ai_response_invalid"
                         G.save(current)
                         AI_RESPONSE_GATEWAY.mark_staged_response_delivered(
                             request_id, "diplomacy_ui")
-                        conversation = updated
-                        reply_received = True
                     elif request_id:
                         workflow = AI_MANAGER.get_workflow_request(request_id)
                         if isinstance(workflow, dict) and workflow.get("status") in (
