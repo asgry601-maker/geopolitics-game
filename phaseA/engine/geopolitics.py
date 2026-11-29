@@ -1495,13 +1495,13 @@ def _refresh_calendar(s):
         sessions[session_id] = session
     linked_event_counts = {}
     for event in s.get("calendar_events") or []:
-        if isinstance(event, dict) and event.get("status") != "cancelled":
+        if isinstance(event, dict) and event.get("status") not in ("cancelled", "invalid"):
             linked_id = event.get("linked_session_id")
             if linked_id:
                 linked_event_counts[linked_id] = linked_event_counts.get(linked_id, 0) + 1
 
     for event in s.get("calendar_events") or []:
-        if not isinstance(event, dict) or event.get("status") == "cancelled":
+        if not isinstance(event, dict) or event.get("status") in ("cancelled", "invalid"):
             continue
         linked_id = event.get("linked_session_id")
         linked = sessions.get(linked_id) if linked_id else None
