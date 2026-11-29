@@ -492,3 +492,50 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertFalse(session["chat_enabled"])
         self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
 
+    def test_agreement_proposal_rejects_ambiguous_duplicate_session_ids(self):
+        session = {
+            "id": "CONV-DUPLICATE", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed",
+        }
+        duplicate = dict(session)
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "world": {"Iran": {}, "France": {}},
+            "conversation_sessions": [session, duplicate],
+            "calendar_events": [], "agreement_sequence": 0,
+            "agreement_proposals": [], "agreement_history": [],
+        }
+        with self.assertRaises(ValueError):
+            geopolitics.submit_agreement_proposal(
+                state, "pact", ["Iran", "France"],
+                conversation_id="CONV-DUPLICATE")
+        self.assertEqual(state["agreement_proposals"], [])
+        self.assertNotIn("agreement_proposal_id", session)
+
+    def test_register_calendar_item_fails_closed_on_duplicate_active_events(self):
+        session = {
+            "id": "CONV-DUP-EVENT", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "chat_enabled": True,
+        }
+        first = {
+            "id": "CAL-DUP-1", "linked_session_id": session["id"],
+            "due_date": "2026-12-01", "status": "scheduled",
+        }
+        second = {
+            "id": "CAL-DUP-2", "linked_session_id": session["id"],
+            "due_date": "2026-12-01", "status": "scheduled",
+        }
+        state = {
+            "game_date": "2026-11-29", "conversation_sessions": [session],
+            "calendar_events": [first, second], "calendar_sequence": 2,
+            "agreement_proposals": [],
+        }
+        with self.assertRaises(ValueError):
+            geopolitics.register_calendar_item(
+                state, "نشست", "2026-12-01", category="meeting",
+                linked_session_id=session["id"])
+        self.assertEqual(first["status"], "cancelled")
+        self.assertEqual(second["status"], "cancelled")
+        self.assertFalse(session["chat_enabled"])
+        self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
+
