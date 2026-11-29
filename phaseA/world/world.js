@@ -2751,7 +2751,10 @@ function dashSectionHtml(r, isPlayer, tab) {
     h += '<h3>📅 تقویم و روزشمار</h3><div class="dashNote">موعدهای قطعی پس از پذیرش طرف‌ها در اینجا ثبت می‌شوند. شمارش روزها با گذر زمان بازی به‌روزرسانی می‌شود؛ نشست‌ها پیش از موعد و پیش از فعال‌شدن هوش مصنوعی زنده قابل گفت‌وگو نیستند.</div>';
     if (!events.length) h += '<div class="dashCard">هنوز موعد قطعی در تقویم ثبت نشده است.</div>';
     for (var ci=events.length-1;ci>=0;ci--) {
-      var ce=events[ci]||{}, dueText=ce.due_date||'—', left=calendarDaysRemaining(dueText), status=left===0?'موعد فرارسیده':('باقی‌مانده: '+left+' روز');
+      var ce=events[ci]||{};
+      if (ce.status==='cancelled') continue;
+      var dueText=ce.due_date||'—', left=calendarDaysRemaining(dueText);
+      var status=ce.status==='due'?'موعد فرارسیده':(ce.status==='scheduled'?'باقی‌مانده: '+left+' روز':(left===0?'موعد فرارسیده':('باقی‌مانده: '+left+' روز')));
       h += '<div class="dashCard"><div class="row"><b>'+dashEsc(ce.title||'رویداد زمان‌بندی‌شده')+'</b><span class="badge">'+dashEsc(status)+'</span></div>';
       h += '<div>تاریخ: '+dashEsc(dueText)+' · دسته: '+dashEsc(ce.category||'عمومی')+'</div>';
       if (ce.participants && ce.participants.length) h += '<div class="muted small">طرف‌ها: '+dashEsc(ce.participants.join('، '))+'</div>';
