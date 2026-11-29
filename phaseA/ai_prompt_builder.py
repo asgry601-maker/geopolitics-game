@@ -159,6 +159,22 @@ def build_prompt(provider, role, user_text=None, game_context=None):
         if len(user_text) > MAX_USER_TEXT_CHARS:
             return False, "user_text_too_long"
 
+    if key == ("deepseek", "diplomacy") and user_text is not None:
+        try:
+            task_data = json.loads(user_text)
+        except (TypeError, ValueError):
+            task_data = {}
+        if isinstance(task_data, dict) and task_data.get("task") == "initiative_chat_turn":
+            instruction += (
+                " For task=initiative_chat_turn, act as the exact initiating_country in a "
+                "private ongoing conversation with counterpart. Read chat_history, answer "
+                "the player's latest message in the reply field, and stay consistent with "
+                "the offer. Return required counterpart, topic and proposal_summary fields, "
+                "plus conversation_id and reply. Do not accept or reject the offer for the "
+                "player and do not claim an agreement. Keep discussion to political, civilian "
+                "economic, humanitarian, mediation and peace-related topics. No operational "
+                "military, weapons, attack, targeting or deployment guidance."
+            )
     role_context = _bounded_context(str(role), game_context or {})
     context_json = json.dumps(
         role_context, ensure_ascii=False, separators=(",", ":"))
