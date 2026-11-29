@@ -1371,6 +1371,9 @@ def prepare_conversation_session(s, participants, topic="گفت‌وگوی دی�
         existing["meeting_initiator"] = player
         existing["meeting_proposed_by"] = player
         existing["meeting_accepted_by"] = [player]
+        existing["meeting_party_decisions"] = {
+            player: {"decision": "accept", "date": s.get("game_date", ""), "source": "player"}
+        }
         existing["meeting_request_id"] = "MR-" + existing["id"]
         existing["updated_date"] = s.get("game_date", "")
         return dict(ok=True, created=False, session=existing,
@@ -1395,6 +1398,7 @@ def prepare_conversation_session(s, participants, topic="گفت‌وگوی دی�
         "meeting_initiator": player,
         "meeting_proposed_by": player,
         "meeting_accepted_by": [player],
+        "meeting_party_decisions": {player: {"decision": "accept", "date": s.get("game_date", ""), "source": "player"}},
         "meeting_request_id": "MR-CONV-%06d" % sequence,
         "calendar_event_id": None,
         "messages": [],
@@ -1535,6 +1539,12 @@ def decide_conversation_meeting(s, conversation_id, decision, actor_country=None
             raise ValueError("فقط بازیکن می‌تواند دعوت نشست دریافتی را پاسخ دهد.")
     else:
         raise ValueError("این پیشنهاد نشست دیگر در انتظار پاسخ نیست.")
+    party_decisions = session.setdefault("meeting_party_decisions", {})
+    party_decisions[actor] = {
+        "decision": decision,
+        "date": s.get("game_date", ""),
+        "source": "player" if actor == player else "ai",
+    }
     if decision == "reject":
         session["meeting_status"] = "rejected"
         session["updated_date"] = s.get("game_date", "")
@@ -1593,6 +1603,9 @@ def reschedule_conversation_meeting(s, conversation_id, new_date, actor_country=
     session["meeting_date"] = requested.isoformat()
     session["meeting_status"] = "pending_ai_acceptance"
     session["meeting_accepted_by"] = [s.get("player")]
+    session["meeting_party_decisions"] = {
+        s.get("player"): {"decision": "accept", "date": s.get("game_date", ""), "source": "player"}
+    }
     session["calendar_event_id"] = None
     session["chat_enabled"] = False
     session["live_ai_status"] = "locked_until_phase_f"
