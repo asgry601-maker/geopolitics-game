@@ -213,7 +213,7 @@ def enqueue_message(sender, sender_role, recipient, recipient_role,
 
 
 def poll_messages(recipient, limit=10):
-    """Fetch pending messages addressed to a provider; mark them received."""
+    """Fetch highest-priority pending messages; aging prevents starvation."""
     recipient = str(recipient)
     if recipient not in PROVIDER_ROLES:
         return []
@@ -225,14 +225,19 @@ def poll_messages(recipient, limit=10):
     cutoff = now - _MESSAGE_TTL_SECONDS
     results = []
     with _LOCK:
-        for message in _MESSAGES:
-            if message.get("created_at", 0) < cutoff:
-                continue
-            if message.get("recipient") == recipient and message.get("status") == "pending":
-                message["status"] = "received"
-                results.append(dict(message))
-                if len(results) >= count:
-                    break
+        pending = [
+            message for message in _MESSAGES
+            if message.get("created_at", 0) >= cutoff
+            and message.get("recipient") == recipient
+            and message.get("status") == "pending"
+        ]
+        pending.sort(key=lambda item: (
+            -_message_priority_score(item, now),
+            item.get("created_at", 0),
+        ))
+        for message in pending[:count]:
+            message["status"] = "received"
+            results.append(dict(message))
     return results
 
 
@@ -516,6 +521,38 @@ import uuid as _uuid
 _REQUEST_LIMIT = 200
 _REQUEST_TTL_SECONDS = 1800
 _REQUESTS = {}
+# Higher values are delivered first within each provider mailbox.
+# Waiting-time aging prevents low-priority work from being starved.
+_ROLE_PRIORITIES = {
+    "player_chat": 100,
+    "diplomacy": 85,
+    "news_chat": 60,
+    "world_reactions": 50,
+    "abstract_conflict_overview": 40,
+    "quality_monitor": 30,
+}
+_PRIORITY_MAX = 100
+_PRIORITY_AGING_SECONDS = 30.0
+
+
+def _workflow_priority(role, task_metadata=None):
+    """Return a bounded role priority with an optional internal override."""
+    metadata = task_metadata if isinstance(task_metadata, dict) else {}
+    requested = metadata.get("priority")
+    if isinstance(requested, int) and not isinstance(requested, bool):
+        return max(0, min(_PRIORITY_MAX, requested))
+    return _ROLE_PRIORITIES.get(str(role), 50)
+
+
+def _message_priority_score(message, now):
+    """Priority plus bounded waiting-time aging; FIFO breaks ties."""
+    try:
+        priority = max(0, min(_PRIORITY_MAX, int(message.get("priority", 50))))
+    except (TypeError, ValueError):
+        priority = 50
+    age = max(0.0, now - float(message.get("created_at", now)))
+    return priority + min(20.0, age / _PRIORITY_AGING_SECONDS)
+
 
 
 def _expire_requests_locked(now):
@@ -585,6 +622,8 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         timeout = 180
 
     now = time.time()
+    metadata = dict(task_metadata) if isinstance(task_metadata, dict) else {}
+    priority = _workflow_priority(recipient_role, metadata)
     request_id = _uuid.uuid4().hex
     correlation_id = request_id
     message = {
@@ -595,6 +634,7 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         "recipient_role": recipient_role,
         "correlation_id": correlation_id,
         "created_at": now,
+        "priority": priority,
         "status": "pending",
         "content": {
             "request_id": request_id,
@@ -620,8 +660,8 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         "response": None,
         "mailbox_message_id": message["id"],
         "retry_count": 0,
-        "task_metadata": (dict(task_metadata)
-                          if isinstance(task_metadata, dict) else {}),
+        "priority": priority,
+        "task_metadata": metadata,
     }
     with _LOCK:
         _expire_requests_locked(now)
@@ -772,6 +812,7 @@ def workflow_snapshot(limit=50):
                 "recipient": item.get("recipient"),
                 "recipient_role": item.get("recipient_role"),
                 "status": item.get("status"),
+                "priority": item.get("priority", _ROLE_PRIORITIES.get(item.get("recipient_role"), 50)),
                 "created_at": item.get("created_at"),
                 "updated_at": item.get("updated_at"),
                 "deadline": item.get("deadline"),
