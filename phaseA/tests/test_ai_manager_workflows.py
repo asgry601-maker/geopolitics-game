@@ -14,6 +14,7 @@ class WorkflowLifecycleTests(unittest.TestCase):
             ai_manager._REQUESTS.clear()
             ai_manager._MESSAGES.clear()
             ai_manager._STALLED_RECOVERIES = 0
+            ai_manager._DEAD_LETTERS.clear()
 
     def create_request(self, timeout=60):
         ok, request = ai_manager.create_workflow_request(
@@ -222,6 +223,87 @@ class WorkflowLifecycleTests(unittest.TestCase):
                     if item["id"] == request["mailbox_message_id"]]
         self.assertEqual(len(matching), 1)
         self.assertEqual(matching[0]["status"], "pending")
+
+
+    def test_retryable_failure_is_archived_only_after_final_attempt(self):
+        request = self.create_request(timeout=300)
+        first = ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], "network_timeout", retryable=True)
+        self.assertEqual(first, (True, None))
+        self.assertEqual(ai_manager.dead_letter_snapshot()["count"], 0)
+        with ai_manager._LOCK:
+            ai_manager._REQUESTS[request["request_id"]]["retry_count"] = 2
+        final = ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], "network_timeout", retryable=True)
+        self.assertEqual(final, (True, None))
+        archive = ai_manager.dead_letter_snapshot()
+        self.assertEqual(archive["count"], 1)
+        self.assertEqual(archive["records"][0]["error_code"], "network_timeout")
+        self.assertEqual(archive["records"][0]["status"], "failed")
+
+    def test_archive_never_stores_arbitrary_error_text_or_payload(self):
+        request = self.create_request()
+        secret_like = "sk-live-DO-NOT-STORE"
+        self.assertEqual(ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], secret_like, retryable=False),
+            (True, None))
+        record = ai_manager.dead_letter_snapshot()["records"][0]
+        self.assertEqual(record["error_code"], "provider_error")
+        self.assertNotIn(secret_like, repr(record))
+        for forbidden in ("content", "response", "correlation_id", "error"):
+            self.assertNotIn(forbidden, record)
+
+    def test_expired_request_is_archived_once(self):
+        request = self.create_request()
+        with ai_manager._LOCK:
+            ai_manager._REQUESTS[request["request_id"]]["deadline"] = time.time() - 1
+        ai_manager.get_workflow_request(request["request_id"])
+        ai_manager.workflow_snapshot()
+        archive = ai_manager.dead_letter_snapshot()
+        self.assertEqual(archive["count"], 1)
+        self.assertEqual(archive["records"][0]["status"], "expired")
+
+    def test_stalled_terminal_failure_is_archived(self):
+        request = self.create_request(timeout=300)
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        with ai_manager._LOCK:
+            stored = ai_manager._REQUESTS[request["request_id"]]
+            stored["retry_count"] = 2
+            stored["processing_started_at"] = (
+                time.time() - ai_manager._PROCESSING_LEASE_SECONDS - 1)
+        ai_manager.get_workflow_request(request["request_id"])
+        record = ai_manager.dead_letter_snapshot()["records"][0]
+        self.assertEqual(record["error_code"], "worker_stalled")
+
+    def test_dead_letter_snapshot_is_bounded_and_defensive(self):
+        request = self.create_request()
+        ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], "provider_error")
+        snapshot = ai_manager.dead_letter_snapshot(limit=500)
+        self.assertLessEqual(len(snapshot["records"]), 50)
+        snapshot["records"][0]["status"] = "tampered"
+        self.assertEqual(ai_manager.dead_letter_snapshot()["records"][0]["status"], "failed")
+
+    def test_dead_letter_archive_evicts_oldest_when_full(self):
+        from collections import deque
+        old_archive = ai_manager._DEAD_LETTERS
+        old_limit = ai_manager._DEAD_LETTER_LIMIT
+        try:
+            ai_manager._DEAD_LETTER_LIMIT = 2
+            ai_manager._DEAD_LETTERS = deque(maxlen=2)
+            for index in range(3):
+                ai_manager._archive_terminal_request_locked({
+                    "request_id": "req-%s" % index, "recipient": "deepseek",
+                    "recipient_role": "player_chat", "status": "failed",
+                    "created_at": index, "updated_at": index + 1,
+                    "retry_count": 2, "priority": 100, "error": "worker_stalled"
+                }, index + 1)
+            ids = [item["request_id"] for item in ai_manager.dead_letter_snapshot()["records"]]
+            self.assertEqual(ids, ["req-2", "req-1"])
+        finally:
+            ai_manager._DEAD_LETTERS = old_archive
+            ai_manager._DEAD_LETTER_LIMIT = old_limit
 
     def test_expiry_rejects_undelivered_mailbox_item(self):
         request = self.create_request()
