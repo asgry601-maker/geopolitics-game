@@ -301,7 +301,8 @@ _ROLE_PAYLOAD_RULES = {
         "required": ("counterpart", "topic", "proposal_summary"),
         "allowed": ("counterpart", "topic", "proposal_summary",
                     "response_position", "public_message", "request_direction",
-                    "support_category", "participation_status"),
+                    "support_category", "participation_status",
+                    "participating_countries"),
         "response_position": ("supportive", "neutral", "opposed", "pending"),
         "request_direction": ("player_requests_ai", "ai_requests_player",
                               "ai_offers_player", "player_offers_ai"),
@@ -312,6 +313,7 @@ _ROLE_PAYLOAD_RULES = {
                              "not_applicable"),
         "participation_status": ("not_requested", "pending", "accepted",
                                  "declined", "not_applicable"),
+        "list_fields": ("participating_countries",),
     },
     "world_reactions": {
         "required": ("event_id", "reactions"),
