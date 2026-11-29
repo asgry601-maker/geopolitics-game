@@ -13,6 +13,7 @@ _PUBLIC_PACT_TYPES = set((
     "security_dialogue", "ceasefire", "peace", "non_aggression",
     "conflict_deescalation", "political_support", "mediation",
     "ceasefire_support", "humanitarian_support", "civilian_economic_support",
+    "direct_conflict_participation",
 ))
 _MAX_COUNTRIES = 30
 _MAX_EVENTS = 20
@@ -95,7 +96,7 @@ def _public_topics(state):
                 "security_dialogue", "ceasefire", "peace",
                 "non_aggression", "conflict_deescalation", "political_support",
                 "mediation", "ceasefire_support", "humanitarian_support",
-                "civilian_economic_support",
+                "civilian_economic_support", "direct_conflict_participation",
             ))
             if proposal_kind not in safe_kinds:
                 proposal_kind = "agreement"
