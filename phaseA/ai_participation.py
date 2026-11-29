@@ -750,6 +750,118 @@ def add_conflict_proposal_chat_message(state, conversation_id, message):
     }
 
 
+def build_chat_recovery_task(state, conversation_id, previous_request_id):
+    """Rebuild a pending diplomatic chat turn from the trusted saved conversation."""
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
+    conversation = next((
+        item for item in state.get("ai_diplomatic_conversations", [])
+        if isinstance(item, dict) and item.get("id") == conversation_id
+    ), None)
+    if (conversation is None or conversation.get("player_country") != state.get("player")
+            or conversation.get("status") != "open"
+            or conversation.get("pending_request_id") != previous_request_id):
+        raise ValueError("conversation_not_recoverable")
+    history = conversation.get("messages")
+    if not isinstance(history, list) or not history:
+        raise ValueError("chat_history_missing")
+    last = history[-1]
+    if not isinstance(last, dict) or last.get("sender") != "player":
+        raise ValueError("latest_chat_turn_not_player")
+    chat_history = [
+        {"speaker": ("player" if item.get("sender") == "player"
+                     else conversation.get("ai_country")),
+         "text": str(item.get("text", ""))[:300]}
+        for item in history[-5:] if isinstance(item, dict)
+    ]
+    kind = conversation.get("conversation_type")
+    if kind == "inbox_message":
+        source = next((
+            item for item in state.get("inbox_messages", [])
+            if isinstance(item, dict)
+            and item.get("id") == conversation.get("inbox_message_id")
+        ), None)
+        if (source is None or source.get("sender_country") != conversation.get("ai_country")
+                or source.get("response_allowed") is not True
+                or source.get("message_type") not in _INBOX_CHAT_TYPES):
+            raise ValueError("inbox_request_not_available")
+        return {
+            "task": "inbox_message_chat_turn",
+            "conversation_id": conversation.get("id"),
+            "inbox_message_id": source.get("id"),
+            "initiating_country": source.get("sender_country"),
+            "counterpart": state.get("player"),
+            "message_type": source.get("message_type"),
+            "topic": str(source.get("title") or "درخواست دیپلماتیک")[:160],
+            "request_summary": str(source.get("body") or "")[:700],
+            "chat_history": [
+                {"speaker": ("player" if item.get("sender") == "player"
+                             else source.get("sender_country")),
+                 "text": str(item.get("text", ""))[:300]}
+                for item in history[-5:] if isinstance(item, dict)
+            ],
+            "instruction": (
+                "Continue a private, high-level diplomatic conversation as the named AI country. "
+                "Discuss only political dialogue, peaceful treaty terms, mediation, humanitarian "
+                "support and civilian economic cooperation. Do not claim an agreement has been "
+                "accepted or alter request status. No military or operational guidance."
+            ),
+        }
+    if kind == "conflict_proposal":
+        proposal = next((
+            item for item in _records(state)
+            if isinstance(item, dict) and item.get("id") == conversation.get("proposal_id")
+        ), None)
+        if (proposal is None or proposal.get("status") != "pending"
+                or proposal.get("recipient") != state.get("player")
+                or proposal.get("origin") != "ai"
+                or proposal.get("initiator") != conversation.get("ai_country")):
+            raise ValueError("proposal_not_pending")
+        return {
+            "task": "conflict_proposal_chat_turn",
+            "conversation_id": conversation.get("id"),
+            "proposal_id": proposal.get("id"),
+            "initiating_country": proposal.get("initiator"),
+            "counterpart": state.get("player"),
+            "topic": "Political discussion of a proposal",
+            "proposal_status": "pending",
+            "chat_history": chat_history,
+            "instruction": (
+                "Discuss only high-level political position, diplomatic implications, mediation, "
+                "ceasefire options, humanitarian consequences, sanctions and civilian impacts. "
+                "Do not change proposal status. No tactics, weapons, targeting, deployment, "
+                "combat logistics or operational military guidance."
+            ),
+        }
+    if kind not in (None, "initiative"):
+        raise ValueError("invalid_conversation_type")
+    initiative = next((
+        item for item in state.get("ai_diplomatic_initiatives", [])
+        if isinstance(item, dict) and item.get("id") == conversation.get("initiative_id")
+    ), None)
+    if (initiative is None or initiative.get("status") != "pending"
+            or initiative.get("initiator") != conversation.get("ai_country")
+            or initiative.get("recipient") != state.get("player")):
+        raise ValueError("initiative_not_pending")
+    return {
+        "task": "initiative_chat_turn",
+        "conversation_id": conversation.get("id"),
+        "initiative_id": initiative.get("id"),
+        "initiating_country": initiative.get("initiator"),
+        "counterpart": state.get("player"),
+        "topic": initiative.get("topic"),
+        "proposal_summary": initiative.get("summary"),
+        "chat_history": chat_history,
+        "instruction": (
+            "Continue this private in-game diplomatic conversation as the named AI country. "
+            "Respond to the latest player message and remain consistent with the supplied offer. "
+            "Do not claim an agreement exists. The player alone decides the pending offer. "
+            "Keep discussion to political, civilian economic, humanitarian, mediation and peace "
+            "topics. Do not provide operational military, weapons, attack, targeting or deployment guidance."
+        ),
+    }
+
+
 def public_player_conversation(state, conversation_id):
     if not isinstance(state, dict):
         return None
