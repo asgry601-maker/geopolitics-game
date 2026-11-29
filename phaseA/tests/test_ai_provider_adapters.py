@@ -43,7 +43,9 @@ class ProviderAdapterTests(unittest.TestCase):
             parsed = json.loads(body.decode("utf-8"))
             self.assertIn("https://", url)
             self.assertEqual(headers["Content-Type"], "application/json")
-            self.assertNotIn("test-", url)
+            self.assertNotIn("test-openai-key", url)
+            self.assertNotIn("test-gemini-key", url)
+            self.assertNotIn("test-deepseek-key", url)
             if provider == "openai":
                 self.assertEqual(headers["Authorization"], "Bearer test-openai-key")
                 self.assertEqual(parsed["instructions"], "fixed system instruction")
