@@ -32,6 +32,29 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertEqual(set(payload["game_context"].keys()),
                          set(("game_clock", "broad_region_status")))
 
+    def test_player_prompt_allows_high_level_security_diplomacy_only(self):
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "player_chat",
+            "برای مذاکرات امنیتی و آتش‌بس در بازی چه پیشنهادی بدهم؟",
+            {"active_diplomatic_topics": [
+                {"kind": "ceasefire", "status": "pending"}
+            ]})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("peace talks", instruction)
+        self.assertIn("Do not provide weapon information", instruction)
+        self.assertIn("operational military guidance", instruction)
+
+    def test_diplomacy_prompt_supports_peace_and_security_policy(self):
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy",
+            "Draft a high-level ceasefire proposal for the game.", {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("ceasefires", instruction)
+        self.assertIn("non-aggression agreements", instruction)
+        self.assertIn("military logistics", instruction)
+
     def test_unknown_role_rejected(self):
         self.assertEqual(
             ai_prompt_builder.build_prompt("gemini", "diplomacy")[1],
