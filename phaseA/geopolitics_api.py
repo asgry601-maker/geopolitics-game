@@ -651,6 +651,7 @@ class Handler(BaseHTTPRequestHandler):
                         self._json(dict(ok=False, error="conversation_not_found"), 404)
                         return
                     request_id = conversation.get("pending_request_id")
+                    reply_received = False
                     staged = AI_RESPONSE_GATEWAY.get_staged_response(request_id) if request_id else None
                     if staged is not None:
                         workflow = AI_MANAGER.get_workflow_request(request_id)
@@ -674,13 +675,17 @@ class Handler(BaseHTTPRequestHandler):
                         AI_RESPONSE_GATEWAY.mark_staged_response_delivered(
                             request_id, "diplomacy_ui")
                         conversation = updated
+                        reply_received = True
                     elif request_id:
                         workflow = AI_MANAGER.get_workflow_request(request_id)
                         if isinstance(workflow, dict) and workflow.get("status") in (
                                 "failed", "expired", "rejected"):
                             conversation["pending_request_id"] = None
+                            conversation["last_error"] = "ai_response_failed"
                             G.save(current)
-                self._json(dict(ok=True, conversation=conversation))
+                self._json(dict(ok=True, conversation=conversation,
+                                reply_received=reply_received,
+                                error=conversation.get("last_error")))
             except ValueError as exc:
                 self._json(dict(ok=False, error=str(exc)), 409)
             except Exception as exc:
