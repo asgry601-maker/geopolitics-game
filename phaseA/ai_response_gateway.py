@@ -124,6 +124,50 @@ def create_internal_request(provider, role, state, engine, task_input=None,
         timeout_seconds=timeout_seconds)
 
 
+def dispatch_pending_public_events(state, engine, limit=20):
+    """Convert queued civilian event metadata into role-specific AI workflows."""
+    import json
+    import ai_event_dispatcher
+
+    try:
+        count = max(1, min(int(limit), 30))
+    except (TypeError, ValueError):
+        count = 20
+
+    result = {"queued": 0, "rejected": 0, "items": []}
+    for role in ("diplomacy", "world_reactions", "news_chat"):
+        pending = ai_event_dispatcher.pending_events("deepseek", role, count)
+        for item in pending:
+            event_data = item.get("event")
+            if not isinstance(event_data, dict):
+                ai_event_dispatcher.acknowledge_event(
+                    "deepseek", role, item.get("dispatch_id"), "rejected")
+                result["rejected"] += 1
+                continue
+            task_input = json.dumps(
+                {"public_event_metadata": event_data},
+                ensure_ascii=False, separators=(",", ":"))
+            ok, request = create_internal_request(
+                "deepseek", role, state, engine, task_input=task_input)
+            if not ok:
+                ai_event_dispatcher.acknowledge_event(
+                    "deepseek", role, item.get("dispatch_id"), "rejected")
+                result["rejected"] += 1
+                ai_manager.record_event(
+                    "ai_event_workflow_rejected", detail=str(request))
+                continue
+            acknowledged = ai_event_dispatcher.acknowledge_event(
+                "deepseek", role, item.get("dispatch_id"), "processed")
+            result["queued"] += 1
+            result["items"].append({
+                "dispatch_id": item.get("dispatch_id"),
+                "role": role,
+                "request_id": request.get("request_id"),
+                "acknowledged": bool(acknowledged),
+            })
+    return result
+
+
 def _prune_staged_locked(now):
     expired = []
     for request_id, item in list(_STAGED.items()):
