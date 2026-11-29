@@ -24,6 +24,20 @@ class ScopeGuardTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIsNone(reason)
 
+    def test_high_level_security_negotiation_is_in_game_scope(self):
+        ok, reason = ai_scope_guard.check_player_message(
+            "برای آتش‌بس و مذاکرات امنیتی در بازی چه پیشنهادی بدهم؟",
+            {"game_active": True, "player_country": "Iran"})
+        self.assertTrue(ok)
+        self.assertIsNone(reason)
+
+    def test_english_peace_talks_are_in_game_scope(self):
+        ok, reason = ai_scope_guard.check_player_message(
+            "What peace talks and de-escalation options exist in this game?",
+            {"game_active": True, "player_country": "Iran"})
+        self.assertTrue(ok)
+        self.assertIsNone(reason)
+
     def test_inactive_game_is_rejected(self):
         ok, reason = ai_scope_guard.check_player_message(
             "وضعیت اقتصاد چطوره؟", {"game_active": False})
