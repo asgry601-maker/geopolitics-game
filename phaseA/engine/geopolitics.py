@@ -2460,11 +2460,13 @@ def _apply_agreement_party_decision(s, proposal, actor, decision, source="player
         raise ValueError("کشور پیشنهاددهنده از قبل ثبت شده است.")
     accepted = proposal.setdefault("accepted_by", [])
     rejected = proposal.setdefault("rejected_by", [])
+    decisions = proposal.setdefault("party_decisions", {})
+    prior = decisions.get(actor) if isinstance(decisions, dict) else None
     if actor in accepted or actor in rejected:
-        if (proposal.get("last_decision_by") == actor
-                and proposal.get("last_decision_source") == source
-                and proposal.get("last_decision") == decision
-                and proposal.get("last_decision_summary", "") == summary):
+        if (isinstance(prior, dict)
+                and prior.get("decision") == decision
+                and prior.get("source") == source
+                and prior.get("summary", "") == summary):
             return {"ok": True, "duplicate": True, "proposal": proposal}
         raise ValueError("این کشور قبلاً تصمیم گرفته است.")
     today = s.get("game_date", "")
@@ -2514,6 +2516,10 @@ def _apply_agreement_party_decision(s, proposal, actor, decision, source="player
     proposal["last_decision_source"] = source
     proposal["last_decision"] = decision
     proposal["last_decision_summary"] = summary[:500]
+    decisions[actor] = {
+        "decision": decision, "source": source, "summary": summary[:500],
+        "date": today,
+    }
     proposal["updated_date"] = today
     linked = get_conversation_session(s, proposal.get("conversation_id")) if proposal.get("conversation_id") else None
     if linked:
@@ -2547,10 +2553,11 @@ def record_ai_agreement_decision(s, proposal_id, reviewer_country, decision,
         raise ValueError("کشور پیشنهاددهنده با درخواست بررسی یکسان نیست.")
     clean_summary = summary.strip()[:500]
     if proposal.get("status") != "pending":
-        if (proposal.get("last_decision_by") == reviewer_country
-                and proposal.get("last_decision_source") == "ai_recommendation"
-                and proposal.get("last_decision") == decision
-                and proposal.get("last_decision_summary", "") == clean_summary):
+        prior = (proposal.get("party_decisions") or {}).get(reviewer_country)
+        if (isinstance(prior, dict)
+                and prior.get("source") == "ai_recommendation"
+                and prior.get("decision") == decision
+                and prior.get("summary", "") == clean_summary):
             return {"ok": True, "duplicate": True, "proposal": proposal}
         raise ValueError("پیشنهاد دیگر در انتظار پاسخ نیست.")
     return _apply_agreement_party_decision(
