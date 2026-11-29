@@ -266,5 +266,36 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, proposal)
 
 
+    def test_ai_reviews_are_applied_independently_to_matching_country(self):
+        japan = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        brazil = ai_participation.create_invitation(
+            self.state, "Iran", "Brazil", origin="player")["proposal"]
+        ai_participation.record_ai_review_decision(
+            self.state, japan["id"], "Japan", "accept",
+            "Japan independently supports the political request.")
+        self.assertEqual(
+            next(item for item in self.state["conflict_participation_proposals"]
+                 if item["id"] == japan["id"])["status"], "accepted")
+        self.assertEqual(
+            next(item for item in self.state["conflict_participation_proposals"]
+                 if item["id"] == brazil["id"])["status"], "pending")
+        self.assertEqual(self.state["at_war"], ["Iran", "France"])
+
+    def test_ai_review_cannot_decide_another_country_invitation(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_review_decision(
+                self.state, proposal["id"], "Brazil", "decline", "No.")
+
+    def test_ai_review_rejects_player_as_reviewer(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "France", "Iran", origin="ai")["proposal"]
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_review_decision(
+                self.state, proposal["id"], "Iran", "accept", "Yes.")
+
+
 if __name__ == "__main__":
     unittest.main()
