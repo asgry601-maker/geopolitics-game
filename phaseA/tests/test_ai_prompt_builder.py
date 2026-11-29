@@ -155,5 +155,22 @@ class PromptBuilderTests(unittest.TestCase):
             "user_text_too_long")
 
 
+    def test_independent_meeting_review_prompt_requires_identity_and_final_position(self):
+        task = {
+            "task": "independent_meeting_review",
+            "meeting_id": "CONV-000123",
+            "reviewing_country": "France",
+            "requesting_country": "Iran",
+            "counterpart": "Iran",
+            "topic": "Civilian trade discussion",
+        }
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy", json.dumps(task), {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("task=independent_meeting_review", instruction)
+        self.assertIn("meeting_decision (accept or reject)", instruction)
+        self.assertIn("do not infer another party", instruction)
+
 if __name__ == "__main__":
     unittest.main()
