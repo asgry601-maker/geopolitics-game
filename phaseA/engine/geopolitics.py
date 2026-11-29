@@ -1525,38 +1525,52 @@ def _refresh_calendar(s):
             linked["live_ai_status"] = ("ready" if linked["chat_enabled"] else
                 ("locked_until_meeting_date" if s.get("live_ai_active") and due > current else "locked_until_phase_f"))
 
+    # وضعیت توافق را تازه نگه می‌داریم، بدون دست‌زدن به چرخه تأیید یا فعال‌سازی نشست.
+    for proposal in s.get("agreement_proposals") or []:
+        if isinstance(proposal, dict):
+            _sync_agreement_calendar_link(s, proposal)
+
 
 def _sync_agreement_calendar_link(s, proposal):
-    """Mirror agreement state onto its linked session and calendar item without
-    changing the independent meeting lifecycle or accepting anything by date."""
+    """Mirror agreement state to one unambiguous session/event without changing meeting state."""
     if not isinstance(proposal, dict):
         return None
     conversation_id = proposal.get("conversation_id")
     if not conversation_id:
         return None
-    session = get_conversation_session(s, conversation_id)
-    if not session:
+
+    matching_sessions = [
+        item for item in (s.get("conversation_sessions") or [])
+        if isinstance(item, dict) and item.get("id") == conversation_id
+    ]
+    # شناسه تکراری یعنی پیوند نامطمئن؛ هیچ نشست یا رویدادی را حدس نمی‌زنیم.
+    if len(matching_sessions) != 1:
         return None
+    session = matching_sessions[0]
+
     proposal_id = proposal.get("id")
     status = proposal.get("status", "pending")
+    updated_date = proposal.get("updated_date", s.get("game_date", ""))
     session["agreement_proposal_id"] = proposal_id
     session["agreement_status"] = status
-    session["agreement_updated_date"] = proposal.get("updated_date", s.get("game_date", ""))
-    event = None
-    event_id = session.get("calendar_event_id")
-    for candidate in s.get("calendar_events") or []:
-        if not isinstance(candidate, dict):
-            continue
-        if ((event_id and candidate.get("id") == event_id)
-                or candidate.get("linked_session_id") == conversation_id):
-            event = candidate
-            break
-    if event is not None:
-        event["agreement_proposal_id"] = proposal_id
-        event["agreement_status"] = status
-        event["agreement_updated_date"] = session["agreement_updated_date"]
-    return event
+    session["agreement_updated_date"] = updated_date
 
+    event_id = session.get("calendar_event_id")
+    candidates = [
+        candidate for candidate in (s.get("calendar_events") or [])
+        if isinstance(candidate, dict)
+        and candidate.get("linked_session_id") == conversation_id
+        and candidate.get("status") not in ("cancelled", "invalid")
+        and (not event_id or candidate.get("id") == event_id)
+    ]
+    # رویداد لغوشده، نامعتبر یا یکی از چند رویداد هم‌پیوند هرگز مقصد همگام‌سازی نیست.
+    if len(candidates) != 1:
+        return None
+    event = candidates[0]
+    event["agreement_proposal_id"] = proposal_id
+    event["agreement_status"] = status
+    event["agreement_updated_date"] = updated_date
+    return event
 
 def decide_conversation_meeting(s, conversation_id, decision, actor_country=None):
     """تصمیم طرف مقابل روی پیشنهاد نشست؛ تصمیم AI فقط از فاز F فراخوانی می‌شود."""
