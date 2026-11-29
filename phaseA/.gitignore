@@ -2,3 +2,4 @@ api_key.local
 __pycache__/
 run_log.txt
 *.pyc
+data/ai_workflow_state.json
