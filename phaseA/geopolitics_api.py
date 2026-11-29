@@ -72,6 +72,7 @@ import ai_scope_guard as AI_SCOPE_GUARD  # noqa: E402
 
 import ai_provider_adapters as AI_PROVIDER_ADAPTERS  # noqa: E402
 import ai_orchestrator as AI_ORCHESTRATOR  # noqa: E402
+import ai_response_gateway as AI_RESPONSE_GATEWAY  # noqa: E402
 
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
@@ -504,6 +505,29 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(dict(ok=False, error="provider_or_role_not_allowed"), 403)
                 else:
                     self._json(dict(ok=True, result=context))
+        elif path == "api/ai/chat/result":
+            query = parse_qs(u.query)
+            request_id = (query.get("request_id") or [""])[0].strip()
+            if not request_id or len(request_id) > 80:
+                self._json(dict(ok=False, error="request_id_required"), 400)
+                return
+            workflow = AI_MANAGER.get_workflow_request(request_id)
+            if (workflow is None
+                    or workflow.get("sender") != "game_engine"
+                    or workflow.get("sender_role") != "game_runtime"
+                    or workflow.get("recipient") != "deepseek"
+                    or workflow.get("recipient_role") != "player_chat"):
+                self._json(dict(ok=False, error="chat_request_not_found"), 404)
+                return
+            staged = AI_RESPONSE_GATEWAY.get_staged_response(request_id)
+            if staged is not None:
+                self._json(dict(ok=True, status="ready",
+                                response=staged.get("content", {})))
+            elif workflow.get("status") in ("queued", "processing"):
+                self._json(dict(ok=True, status=workflow.get("status")))
+            else:
+                self._json(dict(ok=False, status=workflow.get("status"),
+                                error="chat_request_not_completed"), 200)
         elif path == "api/ai/context/status":
             self._json(dict(ok=True, context=AI_MANAGER.shared_context_snapshot()))
         elif path == "api/state":
@@ -592,6 +616,24 @@ class Handler(BaseHTTPRequestHandler):
             self._json(dict(ok=False, error="بدنه JSON نامعتبر"), 400)
             return
         s = get_state()
+        if path == "api/ai/chat":
+            if s is None:
+                self._json(dict(ok=False, error="active_game_required"), 404)
+                return
+            config = AI_PROVIDER_ADAPTERS.provider_configuration("deepseek")
+            if not config or not config.get("configured"):
+                self._json(dict(ok=False, error="deepseek_not_configured"), 503)
+                return
+            message = body.get("message") if isinstance(body, dict) else None
+            ok, result = AI_RESPONSE_GATEWAY.create_trusted_player_request(
+                message, s, G, timeout_seconds=180)
+            if not ok:
+                self._json(dict(ok=False, error=str(result)[:120]), 400)
+                return
+            self._json(dict(ok=True, status="queued",
+                            request_id=result.get("request_id"),
+                            provider="deepseek", role="player_chat"))
+            return
         if path == "api/init":
             country = str(body.get("country", "")).strip()
             if not country:
