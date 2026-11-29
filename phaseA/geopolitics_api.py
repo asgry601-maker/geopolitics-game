@@ -615,6 +615,25 @@ class Handler(BaseHTTPRequestHandler):
                                         provider="deepseek",
                                         detail=str(content.get("initiating_country"))[:80])
                             elif (isinstance(content, dict)
+                                    and content.get("proposal_id")):
+                                task_meta = workflow.get("task_metadata") or {}
+                                if (task_meta.get("task") != "independent_agreement_review"
+                                        or task_meta.get("proposal_id") != content.get("proposal_id")
+                                        or task_meta.get("reviewing_country") != content.get("reviewing_country")
+                                        or task_meta.get("requesting_country") != content.get("counterpart")):
+                                    raise ValueError("independent_agreement_identity_mismatch")
+                                result = G.record_ai_agreement_decision(
+                                    current, content.get("proposal_id"),
+                                    content.get("reviewing_country"),
+                                    content.get("agreement_decision"),
+                                    content.get("decision_summary", ""),
+                                    requesting_country=content.get("counterpart"))
+                                if not result.get("duplicate"):
+                                    created.append(result.get("proposal"))
+                                AI_MANAGER.record_event(
+                                    "ai_agreement_review_recorded", provider="deepseek",
+                                    detail=str(content.get("reviewing_country"))[:80])
+                            elif (isinstance(content, dict)
                                     and content.get("invitation_id")):
                                 task_meta = workflow.get("task_metadata") or {}
                                 if (task_meta.get("task") != "independent_diplomatic_review"
@@ -1138,7 +1157,30 @@ class Handler(BaseHTTPRequestHandler):
                         body.get("alliance_name", ""), body.get("terms"),
                         body.get("conversation_id"))
                     G.save(current)
-                self._json(dict(result, state=api_state(get_state(True))))
+                    queued_reviews = []
+                    for country in result.get("proposal", {}).get("parties", []):
+                        if country == current.get("player"):
+                            continue
+                        try:
+                            review_task = AI_PARTICIPATION.build_agreement_review_task(
+                                current, result.get("proposal", {}).get("id"), country)
+                            review_ok, review_workflow = AI_RESPONSE_GATEWAY.create_internal_request(
+                                "deepseek", "diplomacy", current, G,
+                                task_input=json.dumps(review_task, ensure_ascii=False,
+                                                      separators=(",", ":")),
+                                timeout_seconds=180)
+                            queued_reviews.append({
+                                "country": country, "queued": bool(review_ok),
+                                "request_id": (review_workflow.get("request_id")
+                                               if review_ok and isinstance(review_workflow, dict)
+                                               else None),
+                            })
+                        except ValueError as review_error:
+                            AI_MANAGER.record_event(
+                                "ai_agreement_review_queue_failed", provider="deepseek",
+                                detail=str(review_error)[:160])
+                self._json(dict(result, ai_reviews=queued_reviews,
+                                state=api_state(get_state(True))))
             except ValueError as exc:
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
