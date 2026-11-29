@@ -3904,6 +3904,39 @@ function renderAIProviderCards(data) {
   }
 }
 
+function formatAIAttemptHistory(history) {
+  if (!history || !history.length) return "سابقه تلاش در دسترس نیست.";
+  var outcomeLabels = {
+    queued: "در صف", processing: "شروع پردازش",
+    retry_scheduled: "ثبت تلاش مجدد", succeeded: "موفق",
+    failed: "ناموفق", expired: "منقضی"
+  };
+  var errorLabels = {
+    worker_stalled: "توقف پردازش", network_timeout: "مهلت اتصال",
+    provider_timeout: "مهلت پاسخ", provider_unavailable: "عدم دسترسی ارائه‌دهنده",
+    rate_limited: "محدودیت درخواست", circuit_open: "مدار محافظ",
+    request_expired: "انقضای مهلت", invalid_response: "پاسخ نامعتبر",
+    provider_error: "خطای ارائه‌دهنده"
+  };
+  function stamp(value) {
+    if (!value) return "—";
+    try { return new Date(value * 1000).toLocaleTimeString(); }
+    catch (ignore) { return "ثبت‌شده"; }
+  }
+  var parts = [], i, item, text;
+  for (i = 0; i < history.length && i < 10; i++) {
+    item = history[i];
+    text = "#" + (item.attempt || (i + 1)) + " " +
+      (outcomeLabels[item.outcome] || "وضعیت نامشخص");
+    if (item.error_code) text += " (" +
+      (errorLabels[item.error_code] || "خطای ثبت‌شده") + ")";
+    text += " · شروع: " + stamp(item.started_at) +
+      " · پایان: " + stamp(item.finished_at);
+    parts.push(text);
+  }
+  return parts.join(" | ");
+}
+
 function renderAIWorkflowMonitor(data) {
   var summary = el("aiWorkflowSummary"), list = el("aiWorkflowRequests");
   if (!summary || !list) return;
@@ -3962,6 +3995,12 @@ function renderAIWorkflowMonitor(data) {
       " · اولویت: " + (item.priority >= 85 ? "زیاد" : (item.priority >= 50 ? "متوسط" : "عادی")) +
       (item.error ? " · " + String(item.error).slice(0, 80) : "");
     list.appendChild(row);
+    var attemptRow = document.createElement("div");
+    attemptRow.style.fontSize = "11px";
+    attemptRow.style.opacity = "0.82";
+    attemptRow.style.padding = "3px 0 5px 8px";
+    attemptRow.textContent = "تاریخچه: " + formatAIAttemptHistory(item.attempt_history || []);
+    list.appendChild(attemptRow);
   }
 }
 
@@ -3996,6 +4035,12 @@ function renderAIDeadLetters(data) {
       " · " + (errorLabels[item.error_code] || "خطای ثبت‌شده") +
       " · تلاش مجدد: " + (item.retry_count || 0);
     list.appendChild(row);
+    var historyRow = document.createElement("div");
+    historyRow.style.fontSize = "11px";
+    historyRow.style.opacity = "0.82";
+    historyRow.style.padding = "3px 0 5px 8px";
+    historyRow.textContent = "تاریخچه: " + formatAIAttemptHistory(item.attempt_history || []);
+    list.appendChild(historyRow);
   }
 }
 
