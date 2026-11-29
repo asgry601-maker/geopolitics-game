@@ -50,12 +50,19 @@ def dispatch_state_events(state):
     events = state.get("game_events")
     if not isinstance(events, list):
         return {"accepted": 0, "duplicates": 0, "ignored": 0}
+    # Reuse the same fail-closed visibility rules as the public AI context.
+    # This prevents private/secret events (including session-linked events)
+    # from entering role queues even when their category is normally routable.
+    import ai_context_adapter
     accepted = duplicates = ignored = 0
     now = time.time()
     with _LOCK:
         _expire_locked(now)
         for event in events[-100:]:
             if not isinstance(event, dict):
+                ignored += 1
+                continue
+            if not ai_context_adapter._is_public_linked_record(state, event):
                 ignored += 1
                 continue
             category = event.get("category")
