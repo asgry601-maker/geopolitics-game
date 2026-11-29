@@ -289,6 +289,26 @@ select, input[type=text] { background: #101a2e; color: #dce4f2; border: 1px soli
 #banner .startProfileFacts b { font-size:12px !important; }
 #banner .startProfileEmpty { font-size:14px !important; }
 @media (max-width:520px) { #banner .startSelectionLayout { min-height:290px !important; gap:6px !important; } #banner .startControls { flex-basis:34% !important; width:34% !important; max-width:34% !important; padding:6px !important; } #banner .startCountryProfile { flex-basis:66% !important; width:66% !important; min-height:280px !important; padding:5px !important; } #banner .startLeaderPortrait,#banner .startLeaderFallback { width:112px !important; height:138px !important; } #banner .startProfileCountryName { font-size:17px !important; } #banner .startProfileFacts { flex-direction:column !important; gap:4px !important; } }
+
+/* Live diplomatic offer chat — compact RTL layout for narrow screens. */
+.aiDiplomaticChat { margin-top:12px; padding:10px; border:1px solid #46617b; border-radius:10px; background:#101c2b; direction:rtl; }
+.aiDiplomaticChatLog { max-height:250px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px; }
+.aiDiplomaticChatMessage { max-width:92%; padding:8px 10px; border-radius:9px; background:#26384b; overflow-wrap:anywhere; }
+.aiDiplomaticChatMessage.mine { align-self:flex-start; background:#23483f; }
+.aiDiplomaticChatMessage.theirs { align-self:flex-end; background:#26384b; }
+.aiDiplomaticChatMessage b { display:block; font-size:11px; color:#e8c77e; margin-bottom:4px; }
+.aiDiplomaticChatMessage div { white-space:pre-wrap; line-height:1.7; font-size:12px; }
+.aiDiplomaticChatComposer { display:flex; gap:7px; align-items:stretch; margin-top:9px; }
+.aiDiplomaticChatInput { flex:1; min-width:0; min-height:58px; resize:vertical; box-sizing:border-box; border:1px solid #526b84; border-radius:8px; padding:8px; color:#f3f6fa; background:#0a1320; font:12px Tahoma,sans-serif; }
+.aiDiplomaticChatSend,.aiInitiativeChatStart { white-space:nowrap; align-self:stretch; }
+.aiDiplomaticDecisionRow { display:flex; gap:8px; margin-top:9px; }
+.aiDiplomaticDecisionRow button { flex:1; min-width:0; }
+@media (max-width:520px) {
+ .aiDiplomaticChatComposer { flex-direction:column; }
+ .aiDiplomaticChatSend { min-height:38px; }
+ .aiDiplomaticDecisionRow { flex-direction:row; }
+ .aiDiplomaticDecisionRow button { font-size:11px; padding:7px 4px; }
+}
 </style>
 </head>
 <body>
