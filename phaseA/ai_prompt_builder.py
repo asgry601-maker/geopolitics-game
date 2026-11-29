@@ -9,7 +9,7 @@ from __future__ import unicode_literals
 
 import json
 
-PROMPT_VERSION = "1.3.0"
+PROMPT_VERSION = "1.4.0"
 MAX_CONTEXT_BYTES = 12000
 MAX_USER_TEXT_CHARS = 4000
 
