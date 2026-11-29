@@ -577,7 +577,7 @@ def _dead_letter_error_code(error):
     """Map diagnostics to an allowlisted code; never archive arbitrary exception text."""
     value = str(error or "").strip().lower()
     known = {
-        "worker_stalled", "network_timeout", "provider_timeout",
+        "worker_stalled", "server_restarted", "network_timeout", "provider_timeout",
         "provider_unavailable", "rate_limited", "circuit_open",
         "request_expired", "provider_error",
     }
