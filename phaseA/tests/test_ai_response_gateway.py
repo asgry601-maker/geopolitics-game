@@ -765,5 +765,43 @@ class GatewayTests(unittest.TestCase):
         pending = ai_response_gateway.pending_diplomacy_participation_responses(10)
         self.assertEqual([item["request_id"] for item in pending], [request_id])
 
+    def test_pending_meeting_review_response_is_detected_to_prevent_requeue(self):
+        with ai_response_gateway._LOCK:
+            ai_response_gateway._STAGED["request-meeting"] = {
+                "request_id": "request-meeting",
+                "provider": "deepseek", "role": "diplomacy",
+                "consumer": "diplomacy_ui", "status": "staged",
+                "delivery_status": "queued",
+                "content": {
+                    "meeting_id": "CONV-000123",
+                    "reviewing_country": "France",
+                    "meeting_decision": "accept",
+                },
+                "staged_at": __import__("time").time(),
+            }
+            ai_response_gateway._STAGE_ORDER.append("request-meeting")
+        self.assertTrue(ai_response_gateway.has_pending_meeting_review_response(
+            "CONV-000123", "France"))
+        self.assertFalse(ai_response_gateway.has_pending_meeting_review_response(
+            "CONV-000123", "Japan"))
+        self.assertFalse(ai_response_gateway.has_pending_meeting_review_response(
+            "CONV-OTHER", "France"))
+
+    def test_diplomacy_contract_accepts_independent_meeting_decision(self):
+        payload = {
+            "counterpart": "Iran",
+            "topic": "Trade meeting",
+            "proposal_summary": "A proposed diplomatic meeting.",
+            "meeting_id": "CONV-000123",
+            "reviewing_country": "France",
+            "meeting_decision": "accept",
+            "decision_summary": "The meeting is acceptable.",
+        }
+        self.assertTrue(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+        payload["meeting_decision"] = "send_forces"
+        self.assertFalse(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+
 if __name__ == "__main__":
     unittest.main()
