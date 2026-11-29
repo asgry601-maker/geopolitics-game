@@ -411,3 +411,160 @@ def create_ai_invitation_from_diplomacy(state, payload):
     if len(result["proposals"]) != 1 or result["skipped_countries"]:
         raise ValueError("multiple_country_invitations_created")
     return dict(ok=True, proposal=result["proposals"][0])
+
+
+# ---------------------------------------------------------------------------
+# Live chat attached to one pending AI diplomatic initiative.
+# Messages are private to the player and the named AI country.
+_CHAT_LIMIT = 120
+_CHAT_MESSAGE_LIMIT = 4000
+
+
+def start_initiative_conversation(state, initiative_id):
+    """Create or return a persistent chat for one pending offer."""
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
+    initiative = None
+    for item in state.get("ai_diplomatic_initiatives", []):
+        if isinstance(item, dict) and item.get("id") == initiative_id:
+            initiative = item
+            break
+    if initiative is None:
+        raise ValueError("initiative_not_found")
+    if initiative.get("recipient") != state.get("player"):
+        raise ValueError("initiative_not_for_player")
+    if initiative.get("status") != "pending":
+        raise ValueError("initiative_not_pending")
+    sessions = state.setdefault("ai_diplomatic_conversations", [])
+    for session in sessions:
+        if (isinstance(session, dict)
+                and session.get("initiative_id") == initiative_id):
+            return dict(ok=True, conversation=dict(session), created=False)
+    sequence = int(state.get("ai_diplomatic_conversation_sequence", 0)) + 1
+    state["ai_diplomatic_conversation_sequence"] = sequence
+    conversation = {
+        "id": "adc-%06d-%s" % (sequence, uuid.uuid4().hex[:8]),
+        "initiative_id": initiative_id,
+        "player_country": state.get("player"),
+        "ai_country": initiative.get("initiator"),
+        "status": "open",
+        "messages": [{
+            "id": uuid.uuid4().hex[:12],
+            "sender": "ai",
+            "country": initiative.get("initiator"),
+            "text": str(initiative.get("summary", ""))[:700],
+            "created_date": _date(state),
+        }],
+        "pending_request_id": None,
+        "created_date": _date(state),
+        "updated_date": _date(state),
+    }
+    sessions.append(conversation)
+    if len(sessions) > 100:
+        del sessions[:-100]
+    return dict(ok=True, conversation=dict(conversation), created=True)
+
+
+def add_player_chat_message(state, conversation_id, message):
+    """Append a player turn and return a bounded, isolated AI task payload."""
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("message_required")
+    message = message.strip()
+    if len(message) > _CHAT_MESSAGE_LIMIT:
+        raise ValueError("message_too_long")
+    conversation = None
+    for item in state.get("ai_diplomatic_conversations", []):
+        if isinstance(item, dict) and item.get("id") == conversation_id:
+            conversation = item
+            break
+    if conversation is None:
+        raise ValueError("conversation_not_found")
+    if conversation.get("player_country") != state.get("player"):
+        raise ValueError("conversation_player_mismatch")
+    if conversation.get("status") != "open":
+        raise ValueError("conversation_closed")
+    if conversation.get("pending_request_id"):
+        raise ValueError("ai_reply_pending")
+    initiative = None
+    for item in state.get("ai_diplomatic_initiatives", []):
+        if isinstance(item, dict) and item.get("id") == conversation.get("initiative_id"):
+            initiative = item
+            break
+    if initiative is None or initiative.get("status") != "pending":
+        raise ValueError("initiative_not_pending")
+    history = conversation.setdefault("messages", [])
+    if len(history) >= _CHAT_LIMIT:
+        raise ValueError("conversation_message_limit")
+    history.append({
+        "id": uuid.uuid4().hex[:12], "sender": "player",
+        "country": state.get("player"), "text": message,
+        "created_date": _date(state),
+    })
+    conversation["updated_date"] = _date(state)
+    return {
+        "task": "initiative_chat_turn",
+        "conversation_id": conversation.get("id"),
+        "initiative_id": initiative.get("id"),
+        "initiating_country": initiative.get("initiator"),
+        "counterpart": state.get("player"),
+        "topic": initiative.get("topic"),
+        "proposal_summary": initiative.get("summary"),
+        "chat_history": [
+            {"speaker": ("player" if m.get("sender") == "player" else initiative.get("initiator")),
+             "text": str(m.get("text", ""))[:_CHAT_MESSAGE_LIMIT]}
+            for m in history[-16:] if isinstance(m, dict)
+        ],
+        "instruction": (
+            "Continue this private in-game diplomatic conversation as the named AI country. "
+            "Respond naturally to the latest player message, consider reasonable counteroffers, "
+            "questions and clarifications, and remain consistent with the supplied offer and "
+            "conversation history. Do not claim an agreement exists. Only the player can accept "
+            "or decline the pending offer. Keep discussion to political, civilian economic, "
+            "humanitarian, mediation and peace-related topics. Do not provide operational "
+            "military, weapons, attack, targeting or deployment guidance."
+        ),
+    }
+
+
+def set_chat_pending_request(state, conversation_id, request_id):
+    for item in state.get("ai_diplomatic_conversations", []):
+        if isinstance(item, dict) and item.get("id") == conversation_id:
+            if item.get("status") != "open" or item.get("pending_request_id"):
+                raise ValueError("conversation_not_ready")
+            item["pending_request_id"] = str(request_id)[:80]
+            return dict(item)
+    raise ValueError("conversation_not_found")
+
+
+def record_ai_chat_reply(state, conversation_id, request_id, reply):
+    if not isinstance(reply, str) or not reply.strip() or len(reply) > 4000:
+        raise ValueError("invalid_ai_reply")
+    for item in state.get("ai_diplomatic_conversations", []):
+        if isinstance(item, dict) and item.get("id") == conversation_id:
+            if item.get("pending_request_id") != request_id:
+                raise ValueError("chat_request_mismatch")
+            if item.get("status") != "open":
+                raise ValueError("conversation_closed")
+            item.setdefault("messages", []).append({
+                "id": uuid.uuid4().hex[:12], "sender": "ai",
+                "country": item.get("ai_country"), "text": reply.strip(),
+                "created_date": _date(state),
+            })
+            item["pending_request_id"] = None
+            item["updated_date"] = _date(state)
+            if len(item["messages"]) > _CHAT_LIMIT:
+                del item["messages"][:-_CHAT_LIMIT]
+            return dict(item)
+    raise ValueError("conversation_not_found")
+
+
+def public_initiative_conversation(state, conversation_id):
+    if not isinstance(state, dict):
+        return None
+    for item in state.get("ai_diplomatic_conversations", []):
+        if (isinstance(item, dict) and item.get("id") == conversation_id
+                and item.get("player_country") == state.get("player")):
+            return dict(item)
+    return None
