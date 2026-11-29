@@ -321,13 +321,13 @@ def test_provider_connection(provider, transport=None, timeout=15):
                     "content": (
                         "This is a connection check for an in-game informational AI. "
                         "Do not provide real-world advice. Return only the JSON object "
-                        "{\\"ok\\":true,\\"message\\":\\"connected\\"}."
+                        "{\"ok\":true,\"message\":\"connected\"}."
                     ),
                 },
                 {
                     "role": "user",
-                    "content": "{\\"task\\":\\"provider_connection_test\\","
-                               "\\"scope\\":\\"game_only\\"}",
+                    "content": "{\"task\":\"provider_connection_test\","
+                               "\"scope\":\"game_only\"}",
                 },
             ],
         },
