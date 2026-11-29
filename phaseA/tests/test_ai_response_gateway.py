@@ -747,5 +747,23 @@ class GatewayTests(unittest.TestCase):
         self.assertFalse(ai_manager.validate_role_payload(
             "deepseek", "diplomacy", payload)[0])
 
+    def test_pending_diplomacy_delivery_includes_agreement_review_responses(self):
+        request_id = "agreement-review-request"
+        with ai_response_gateway._LOCK:
+            ai_response_gateway._STAGED[request_id] = {
+                "request_id": request_id, "provider": "deepseek",
+                "role": "diplomacy", "consumer": "diplomacy_ui",
+                "status": "staged", "delivery_status": "queued",
+                "staged_at": __import__("time").time(),
+                "content": {
+                    "proposal_id": "AGR-000041",
+                    "reviewing_country": "France",
+                    "agreement_decision": "accept",
+                },
+            }
+            ai_response_gateway._STAGE_ORDER.append(request_id)
+        pending = ai_response_gateway.pending_diplomacy_participation_responses(10)
+        self.assertEqual([item["request_id"] for item in pending], [request_id])
+
 if __name__ == "__main__":
     unittest.main()
