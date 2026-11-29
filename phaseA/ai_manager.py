@@ -515,7 +515,8 @@ def _expire_requests_locked(now):
 
 
 def create_workflow_request(sender, sender_role, recipient, recipient_role,
-                            request_payload, timeout_seconds=180):
+                            request_payload, timeout_seconds=180,
+                            task_metadata=None):
     """Create a tracked provider request and enqueue its delivery atomically.
 
     The request is a coordination envelope only. The eventual provider output
@@ -585,6 +586,8 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         "response": None,
         "mailbox_message_id": message["id"],
         "retry_count": 0,
+        "task_metadata": (dict(task_metadata)
+                          if isinstance(task_metadata, dict) else {}),
     }
     with _LOCK:
         _expire_requests_locked(now)
