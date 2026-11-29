@@ -5,6 +5,7 @@ from __future__ import unicode_literals
 import copy
 import os
 import unittest
+from unittest import mock
 
 import ai_orchestrator
 
@@ -64,6 +65,45 @@ class OrchestratorTests(unittest.TestCase):
         result = ai_orchestrator.run_once(lambda: None, DummyEngine())
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "active_game_state_required")
+
+    def test_proactive_diplomacy_retries_transient_failure_same_day(self):
+        state = {
+            "player": "Iran",
+            "game_date": "2099-12-30",
+            "world": {
+                "Iran": {}, "France": {}, "Japan": {}, "Brazil": {},
+            },
+            "ai_diplomatic_initiatives": [],
+        }
+        ai_orchestrator._PROACTIVE_DAY = None
+        ai_orchestrator._PROACTIVE_CURSOR = 0
+        ai_orchestrator._PROACTIVE_PENDING = []
+        ai_orchestrator._PROACTIVE_RETRY_AFTER = {}
+        calls = []
+
+        def create_request(provider, role, game_state, engine,
+                           task_input=None, timeout_seconds=180):
+            calls.append(task_input)
+            if len(calls) == 1:
+                return False, "temporary_queue_error"
+            return True, {"request_id": "test-request"}
+
+        with mock.patch.object(
+                ai_orchestrator.ai_response_gateway,
+                "create_internal_request", side_effect=create_request):
+            first = ai_orchestrator._schedule_proactive_diplomacy(
+                state, DummyEngine(), state["game_date"])
+            self.assertEqual(first["queued"], 2)
+            self.assertEqual(first["pending"], 1)
+
+            # Simulate the retry delay expiring without waiting in real time.
+            ai_orchestrator._PROACTIVE_RETRY_AFTER = {}
+            second = ai_orchestrator._schedule_proactive_diplomacy(
+                state, DummyEngine(), state["game_date"])
+            self.assertEqual(second["queued"], 1)
+            self.assertEqual(second["pending"], 0)
+
+        self.assertEqual(len(calls), 4)
 
 
 if __name__ == "__main__":
