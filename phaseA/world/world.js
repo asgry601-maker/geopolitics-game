@@ -3891,12 +3891,59 @@ function renderAIProviderCards(data) {
   }
 }
 
+function renderAIWorkflowMonitor(data) {
+  var summary = el("aiWorkflowSummary"), list = el("aiWorkflowRequests");
+  if (!summary || !list) return;
+  var workflow = (data && data.workflow) || {};
+  var counts = workflow.counts || {};
+  var health = data && data.health ? data.health : {};
+  var orchestrator = health.orchestrator || {};
+  var workers = health.provider_workers || {};
+  var lines = [
+    "هماهنگ‌کننده خودکار: " + (orchestrator.running ? "فعال" : "غیرفعال"),
+    "در صف: " + (counts.queued || 0) + " · در حال پردازش: " + (counts.processing || 0),
+    "تکمیل‌شده: " + (counts.completed || 0) + " · ناموفق: " + (counts.failed || 0) + " · منقضی: " + (counts.expired || 0),
+    "کارگرها — OpenAI: " + (workers.openai ? "فعال" : "متوقف") +
+      "، Gemini: " + (workers.gemini ? "فعال" : "متوقف") +
+      "، DeepSeek: " + (workers.deepseek ? "فعال" : "متوقف")
+  ];
+  summary.textContent = lines.join("\n");
+  while (list.firstChild) list.removeChild(list.firstChild);
+  var requests = workflow.requests || [];
+  if (!requests.length) {
+    list.textContent = "هنوز درخواستی ثبت نشده است.";
+    return;
+  }
+  var i, item, row, statusLabels = {
+    queued: "در صف", processing: "در حال پردازش", completed: "تکمیل‌شده",
+    failed: "ناموفق", expired: "منقضی"
+  };
+  for (i = 0; i < requests.length && i < 8; i++) {
+    item = requests[i];
+    row = document.createElement("div");
+    row.style.borderTop = "1px solid #263d5c";
+    row.style.paddingTop = "5px";
+    row.style.marginTop = "5px";
+    row.textContent = (item.recipient || "نامشخص") + " / " +
+      (item.recipient_role || "نقش نامشخص") + " — " +
+      (statusLabels[item.status] || item.status || "نامشخص") +
+      (item.error ? " · " + String(item.error).slice(0, 80) : "");
+    list.appendChild(row);
+  }
+}
+
 function refreshAIProviderStatus() {
   var note = el("aiManagerNote");
-  if (note) note.textContent = "در حال دریافت وضعیت اتصال…";
+  if (note) note.textContent = "در حال دریافت وضعیت اتصال و چرخه درخواست‌ها…";
   getJSON("api/ai/health", function (data) {
     renderAIProviderCards(data);
-    if (note) note.textContent = "وضعیت از سرور محلی خوانده شد. هیچ کلید یا اطلاعات محرمانه‌ای در این پنل نمایش داده نمی‌شود.";
+    if (note) note.textContent = "وضعیت از سرور محلی خوانده شد. آزمایش اتصال فقط با درخواست دستی تو انجام می‌شود.";
+    getJSON("api/ai/requests?limit=8", function (workflowData) {
+      renderAIWorkflowMonitor({ workflow: workflowData.workflow, health: data });
+    }, function () {
+      var summary = el("aiWorkflowSummary");
+      if (summary) summary.textContent = "وضعیت اتصال دریافت شد؛ دریافت چرخه درخواست‌ها ناموفق بود.";
+    });
   }, function (code, response) {
     if (note) note.textContent = netErrMsg(code, response) + "؛ سرور بازی را بررسی کن.";
   });
