@@ -240,6 +240,7 @@ def poll_messages(recipient, limit=10):
         ))
         for message in pending[:count]:
             message["status"] = "received"
+            message["received_at"] = now
             results.append(dict(message))
     return results
 
@@ -586,12 +587,8 @@ def _expire_requests_locked(now):
                     break
             newly_expired.append(request_id)
             continue
-        if request.get("status") != "processing":
-            continue
-        processing_since = request.get("processing_started_at")
-        if processing_since is None:
-            processing_since = request.get("updated_at", now)
-        if now - processing_since < _PROCESSING_LEASE_SECONDS:
+        status = request.get("status")
+        if status not in ("queued", "processing"):
             continue
         mailbox_item = None
         message_id = request.get("mailbox_message_id")
@@ -599,6 +596,17 @@ def _expire_requests_locked(now):
             if message.get("id") == message_id:
                 mailbox_item = message
                 break
+        if status == "processing":
+            stalled_since = request.get("processing_started_at")
+            if stalled_since is None:
+                stalled_since = request.get("updated_at", now)
+        elif mailbox_item is not None and mailbox_item.get("status") == "received":
+            stalled_since = mailbox_item.get(
+                "received_at", mailbox_item.get("created_at", now))
+        else:
+            continue
+        if now - stalled_since < _PROCESSING_LEASE_SECONDS:
+            continue
         if (request.get("retry_count", 0) < 2 and mailbox_item is not None
                 and now < request.get("deadline", 0)
                 and mailbox_item.get("status") in ("pending", "received")):
@@ -608,6 +616,7 @@ def _expire_requests_locked(now):
             mailbox_item["correlation_id"] = correlation_id
             mailbox_item["status"] = "pending"
             mailbox_item["created_at"] = now
+            mailbox_item["received_at"] = None
             request["correlation_id"] = correlation_id
             request["retry_count"] = request.get("retry_count", 0) + 1
             request["status"] = "queued"
