@@ -301,14 +301,17 @@ _ROLE_PAYLOAD_RULES = {
         "required": ("counterpart", "topic", "proposal_summary"),
         "allowed": ("counterpart", "topic", "proposal_summary",
                     "response_position", "public_message", "request_direction",
-                    "support_category"),
+                    "support_category", "participation_status"),
         "response_position": ("supportive", "neutral", "opposed", "pending"),
         "request_direction": ("player_requests_ai", "ai_requests_player",
                               "ai_offers_player", "player_offers_ai"),
         "support_category": ("political_support", "mediation",
                              "ceasefire_support", "humanitarian_support",
-                             "civilian_economic_support", "refusal",
+                             "civilian_economic_support",
+                             "direct_conflict_participation", "refusal",
                              "not_applicable"),
+        "participation_status": ("not_requested", "pending", "accepted",
+                                 "declined", "not_applicable"),
     },
     "world_reactions": {
         "required": ("event_id", "reactions"),
@@ -362,7 +365,7 @@ def validate_role_payload(provider, role, payload):
     if unknown:
         return False, "unknown_fields:" + ",".join(sorted(str(k) for k in unknown))
     for field in ("severity", "overall_status", "response_position", "category",
-                  "request_direction", "support_category"):
+                  "request_direction", "support_category", "participation_status"):
         if field in payload and field in rule:
             if payload[field] not in rule[field]:
                 return False, "invalid_" + field
