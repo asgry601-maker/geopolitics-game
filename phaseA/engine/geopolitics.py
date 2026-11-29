@@ -1438,9 +1438,33 @@ def register_calendar_item(s, title, due_date, category="general", source="syste
         raise ValueError("جزئیات رویداد تقویم بیش از حد مجاز است.")
     events = s.setdefault("calendar_events", [])
     if linked_session_id:
-        for event in events:
-            if isinstance(event, dict) and event.get("linked_session_id") == linked_session_id and event.get("status") != "cancelled":
-                return event
+        matching_sessions = [
+            session for session in (s.get("conversation_sessions") or [])
+            if isinstance(session, dict) and session.get("id") == linked_session_id
+        ]
+        if len(matching_sessions) != 1:
+            raise ValueError("پیوند نشست به‌دلیل شناسه نامعتبر یا تکراری مبهم است.")
+        active_events = [
+            event for event in events
+            if isinstance(event, dict)
+            and event.get("linked_session_id") == linked_session_id
+            and event.get("status") not in ("cancelled", "invalid")
+        ]
+        if len(active_events) > 1:
+            for event in active_events:
+                event["status"] = "cancelled"
+                event["days_remaining"] = None
+                event["cancel_reason"] = "duplicate_linked_session_events"
+            matching_sessions[0]["chat_enabled"] = False
+            matching_sessions[0]["live_ai_status"] = "locked_until_phase_f"
+            raise ValueError("چند رویداد فعال به این نشست متصل است؛ برای جلوگیری از پیوند اشتباه، ثبت متوقف شد.")
+        if len(active_events) == 1:
+            existing = active_events[0]
+            if existing.get("due_date") == due.isoformat():
+                return existing
+            existing["status"] = "cancelled"
+            existing["days_remaining"] = None
+            existing["cancel_reason"] = "replaced_by_new_due_date"
     seq = int(s.get("calendar_sequence", 0)) + 1
     s["calendar_sequence"] = seq
     item = {"id":"CAL-%06d" % seq, "title":str(title or "رویداد زمان‌بندی‌شده")[:140],
@@ -2578,9 +2602,13 @@ def submit_agreement_proposal(s, kind, parties, pact_type="non_aggression",
         raise ValueError("متن شرایط توافق بیش از حد مجاز است.")
     linked_session = None
     if conversation_id:
-        linked_session = get_conversation_session(s, conversation_id)
-        if not linked_session:
-            raise ValueError("نشست گفت‌وگوی مرتبط پیدا نشد.")
+        matching_sessions = [
+            session for session in (s.get("conversation_sessions") or [])
+            if isinstance(session, dict) and session.get("id") == conversation_id
+        ]
+        if len(matching_sessions) != 1:
+            raise ValueError("نشست گفت‌وگوی مرتبط پیدا نشد یا شناسه آن تکراری است.")
+        linked_session = matching_sessions[0]
         if set(linked_session.get("participants") or []) != set(clean):
             raise ValueError("اعضای نشست گفت‌وگو باید دقیقاً با طرف‌های توافق یکسان باشند.")
     for old in s.get("agreement_proposals") or []:
@@ -2601,8 +2629,6 @@ def submit_agreement_proposal(s, kind, parties, pact_type="non_aggression",
     }
     s.setdefault("agreement_proposals", []).append(proposal)
     if linked_session is not None:
-        linked_session["agreement_proposal_id"] = proposal["id"]
-        linked_session["agreement_status"] = "pending"
         linked_session["updated_date"] = today
         _sync_agreement_calendar_link(s, proposal)
     s.setdefault("agreement_history", []).append({
