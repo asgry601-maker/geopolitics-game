@@ -464,7 +464,12 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path.lstrip("/")
         if path == "api/ai/health":
             # فقط فراداده سلامت؛ هیچ کلید، prompt یا پاسخ خامی منتشر نمی‌شود.
-            self._json(AI_MANAGER.health_snapshot())
+            health = AI_MANAGER.health_snapshot()
+            health["provider_workers"] = AI_PROVIDER_ADAPTERS.worker_status()
+            health["adapter_configuration"] = dict(
+                (provider, AI_PROVIDER_ADAPTERS.provider_configuration(provider))
+                for provider in ("openai", "gemini", "deepseek"))
+            self._json(health)
         elif path == "api/ai/events":
             query = parse_qs(u.query)
             try:
