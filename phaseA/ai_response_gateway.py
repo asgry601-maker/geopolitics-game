@@ -129,7 +129,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
                     key: decoded_task.get(key)
                     for key in ("task", "initiating_country", "counterpart",
                                 "invitation_id", "reviewing_country",
-                                "requesting_country")
+                                "requesting_country", "conversation_id", "initiative_id")
                     if key in decoded_task
                 }
         except (TypeError, ValueError):
