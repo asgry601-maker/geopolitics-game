@@ -112,6 +112,18 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertIn("Never change the request status", instruction)
         self.assertIn("No military, weapons, combat", instruction)
 
+    def test_conflict_proposal_chat_prompt_enforces_abstract_scope(self):
+        task = {"task": "conflict_proposal_chat_turn", "conversation_id": "adc-1",
+                "proposal_id": "cpi-1", "initiating_country": "France",
+                "counterpart": "Iran", "chat_history": []}
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy", json.dumps(task, ensure_ascii=False), {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("task=conflict_proposal_chat_turn", instruction)
+        self.assertIn("Never change or claim to decide proposal", instruction)
+        self.assertIn("No tactics, weapons", instruction)
+
     def test_unknown_role_rejected(self):
         self.assertEqual(
             ai_prompt_builder.build_prompt("gemini", "diplomacy")[1],
