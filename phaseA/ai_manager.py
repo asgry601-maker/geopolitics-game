@@ -225,6 +225,9 @@ def poll_messages(recipient, limit=10):
     cutoff = now - _MESSAGE_TTL_SECONDS
     results = []
     with _LOCK:
+        # Worker polling also drives lease recovery, even when the dashboard
+        # is closed and no monitoring endpoint is being refreshed.
+        _expire_requests_locked(now)
         pending = [
             message for message in _MESSAGES
             if message.get("created_at", 0) >= cutoff
