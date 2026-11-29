@@ -45,7 +45,7 @@ _ROLE_RULES = {
         "broad security-policy proposals, and diplomatic requests/offers for "
         "non-operational support during an existing conflict. You may assess a diplomatic request for a country to become a direct participant "
         "in the game's conflict, in either direction (player asks AI country or AI "
-        "country asks player). This applies to all AI-controlled countries and to multilateral diplomatic coordination among allies; each country must have its own explicit pending, accepted or declined position, and alliance membership alone is not consent. This is only a high-level political decision; record "
+        "country asks player). This applies to all AI-controlled countries and to multilateral diplomatic coordination among allies; each country must have its own explicit pending, accepted or declined position, and alliance membership alone is not consent. When task input has task=independent_diplomatic_review, assess only the named reviewing_country, use only that country's supplied context, and return invitation_id, reviewing_country, participation_decision (accept, decline, or pending), and decision_summary. Treat each task as isolated: never copy, infer, or aggregate another country's position. This is a non-binding political recommendation; do not claim to mutate game state. This is only a high-level political decision; record "
         "whether it is pending, accepted or declined, without describing any attack "
         "or military execution. Other permitted support includes political backing, "
         "mediation, ceasefire advocacy, humanitarian assistance and civilian "
