@@ -90,6 +90,28 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertIn("either direction", diplomacy["messages"][0]["content"])
         self.assertIn("pending, accepted or declined", diplomacy["messages"][0]["content"])
 
+    def test_inbox_message_chat_prompt_requires_identity_echo_and_safe_scope(self):
+        task = {
+            "task": "inbox_message_chat_turn",
+            "conversation_id": "adc-000001-abcd",
+            "inbox_message_id": "MSG-000001",
+            "initiating_country": "Japan",
+            "counterpart": "Iran",
+            "message_type": "treaty_offer",
+            "topic": "Civilian trade talks",
+            "request_summary": "Discuss peaceful civilian trade.",
+            "chat_history": [{"speaker": "player", "text": "Let's discuss trade."}],
+        }
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy",
+            json.dumps(task, ensure_ascii=False), {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("task=inbox_message_chat_turn", instruction)
+        self.assertIn("inbox_message_id", instruction)
+        self.assertIn("Never change the request status", instruction)
+        self.assertIn("No military, weapons, combat", instruction)
+
     def test_unknown_role_rejected(self):
         self.assertEqual(
             ai_prompt_builder.build_prompt("gemini", "diplomacy")[1],
