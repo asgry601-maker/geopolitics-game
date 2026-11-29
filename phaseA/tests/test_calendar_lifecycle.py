@@ -137,3 +137,53 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertEqual(session["agreement_status"], "accepted")
         self.assertEqual(session["meeting_status"], "confirmed")
         self.assertEqual(proposal["status"], "accepted")
+
+    def _multilateral_agreement_state(self):
+        proposal = {
+            "id": "AGR-000020", "kind": "pact", "pact_type": "trade",
+            "parties": ["Iran", "France", "Japan"], "initiator": "Iran",
+            "status": "pending", "accepted_by": ["Iran"], "rejected_by": [],
+            "conversation_id": None, "terms": {},
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "world": {"Iran": {}, "France": {}, "Japan": {}, "Brazil": {}},
+            "agreement_proposals": [proposal], "agreement_history": [],
+            "agreement_sequence": 20, "pact_records": [], "alliance_records": [],
+            "pacts": [], "allies": [],
+        }
+        return state, proposal
+
+    def test_multilateral_agreement_waits_for_every_party(self):
+        state, proposal = self._multilateral_agreement_state()
+        geopolitics.record_ai_agreement_decision(state, proposal["id"], "France", "accept")
+        self.assertEqual(proposal["status"], "pending")
+        self.assertEqual(state["pact_records"], [])
+        geopolitics.record_ai_agreement_decision(state, proposal["id"], "Japan", "accept")
+        self.assertEqual(proposal["status"], "accepted")
+        self.assertEqual(len(state["pact_records"]), 1)
+        self.assertEqual(set(state["pact_records"][0]["members"]), set(["Iran", "France", "Japan"]))
+
+    def test_multilateral_rejection_prevents_activation(self):
+        state, proposal = self._multilateral_agreement_state()
+        geopolitics.record_ai_agreement_decision(state, proposal["id"], "France", "accept")
+        geopolitics.record_ai_agreement_decision(state, proposal["id"], "Japan", "reject")
+        self.assertEqual(proposal["status"], "rejected")
+        self.assertEqual(state["pact_records"], [])
+        self.assertEqual(proposal["rejected_by"], ["Japan"])
+
+    def test_multilateral_duplicate_response_is_idempotent(self):
+        state, proposal = self._multilateral_agreement_state()
+        geopolitics.record_ai_agreement_decision(state, proposal["id"], "France", "accept", "yes")
+        replay = geopolitics.record_ai_agreement_decision(state, proposal["id"], "France", "accept", "yes")
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(proposal["accepted_by"].count("France"), 1)
+
+    def test_multilateral_rejects_non_party_and_wrong_requester(self):
+        state, proposal = self._multilateral_agreement_state()
+        with self.assertRaises(ValueError):
+            geopolitics.record_ai_agreement_decision(state, proposal["id"], "Brazil", "accept")
+        with self.assertRaises(ValueError):
+            geopolitics.record_ai_agreement_decision(state, proposal["id"], "France", "accept", requesting_country="Brazil")
+        self.assertEqual(proposal["accepted_by"], ["Iran"])
+        self.assertEqual(proposal["status"], "pending")
