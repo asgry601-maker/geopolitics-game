@@ -42,12 +42,14 @@ _GAME_TERMS = (
     "بازی", "کشور", "دیپلماسی", "مذاکره", "اقتصاد", "بودجه", "تجارت",
     "پیمان", "تحریم", "تقویم", "رویداد", "فناوری", "زیرساخت", "خبر",
     "امنیت", "آتش‌بس", "آتش بس", "صلح", "عدم تعرض", "کاهش تنش", "مذاکرات امنیتی",
-    "جنگ", "کمک در جنگ", "حمایت سیاسی", "کمک انسانی", "میانجیگری", "حمایت از آتش‌بس",
+    "جنگ", "کمک در جنگ", "ورود به جنگ", "پیوستن به جنگ", "درخواست ورود به جنگ",
+    "حمایت سیاسی", "کمک انسانی", "میانجیگری", "حمایت از آتش‌بس",
     "نقشه", "استان", "دولت", "بازار", "تولید", "بندر", "کشتی تجاری",
     "game", "country", "diplomacy", "economy", "budget", "trade", "pact",
     "sanction", "calendar", "event", "technology", "infrastructure", "map",
     "security dialogue", "ceasefire", "peace talks", "non-aggression", "de-escalation",
-    "war", "wartime support", "political support", "humanitarian assistance", "mediation",
+    "war", "join the conflict", "join the war", "conflict participation",
+    "wartime support", "political support", "humanitarian assistance", "mediation",
     "province", "government", "market", "production", "civilian ship",
 )
 
