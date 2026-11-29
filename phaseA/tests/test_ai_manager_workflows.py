@@ -2,6 +2,7 @@
 """Offline tests for AI workflow lifecycle guarantees."""
 from __future__ import unicode_literals
 
+import json
 import os
 import tempfile
 import time
@@ -464,6 +465,47 @@ class WorkflowLifecycleTests(unittest.TestCase):
                 self.assertEqual(ai_manager.mailbox_snapshot()["counts"]["pending"], 0)
         finally:
             ai_manager.configure_persistence(old_path, load=False)
+
+    def test_recovery_metadata_roundtrips_only_allowlisted_identifiers(self):
+        old_path = ai_manager._PERSISTENCE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                ok, request = ai_manager.create_workflow_request(
+                    "game_engine", "game_runtime", "deepseek", "diplomacy",
+                    {"scope": "game_only", "prompt": {"messages": []}},
+                    timeout_seconds=300,
+                    task_metadata={
+                        "task": "initiative_chat_turn",
+                        "conversation_id": "conv-123",
+                        "initiative_id": "offer-456",
+                        "game_date": "2026-11-29",
+                        "player_message": "PRIVATE MESSAGE MUST NOT PERSIST",
+                        "custom_secret": "NOT ALLOWED",
+                    })
+                self.assertTrue(ok)
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS[request["request_id"]]["status"] = "queued"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._MESSAGES.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                with open(path, "r", encoding="utf-8") as handle:
+                    persisted = handle.read()
+                self.assertNotIn("PRIVATE MESSAGE MUST NOT PERSIST", persisted)
+                self.assertNotIn("NOT ALLOWED", persisted)
+                ai_manager.configure_persistence(path, load=True)
+                restored = ai_manager.get_workflow_request(request["request_id"])
+                self.assertEqual(restored["task_metadata"], {
+                    "task": "initiative_chat_turn",
+                    "conversation_id": "conv-123",
+                    "initiative_id": "offer-456",
+                    "game_date": "2026-11-29",
+                })
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
 
     def test_corrupt_persistence_file_fails_safely(self):
         old_path = ai_manager._PERSISTENCE_PATH
