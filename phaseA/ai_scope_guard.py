@@ -55,6 +55,9 @@ def check_player_message(message, game_context):
     for pattern in _OFF_TOPIC_RE:
         if pattern.search(normalized):
             return False, "outside_game_scope"
+    lowered = normalized.lower()
+    if not any(term.lower() in lowered for term in _GAME_TERMS):
+        return False, "outside_game_scope"
     return True, None
 
 
