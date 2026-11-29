@@ -570,6 +570,21 @@ class Handler(BaseHTTPRequestHandler):
                         try:
                             content = staged.get("content")
                             if (isinstance(content, dict)
+                                    and content.get("initiating_country")):
+                                result = AI_PARTICIPATION.create_ai_diplomatic_initiative(
+                                    current, content)
+                                if result.get("initiative"):
+                                    created.append(result.get("initiative"))
+                                    AI_MANAGER.record_event(
+                                        "ai_proactive_diplomatic_offer_recorded",
+                                        provider="deepseek",
+                                        detail=str(content.get("initiating_country"))[:80])
+                                else:
+                                    AI_MANAGER.record_event(
+                                        "ai_proactive_diplomacy_no_offer",
+                                        provider="deepseek",
+                                        detail=str(content.get("initiating_country"))[:80])
+                            elif (isinstance(content, dict)
                                     and content.get("invitation_id")):
                                 result = AI_PARTICIPATION.record_ai_review_decision(
                                     current,
@@ -606,6 +621,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(dict(
                     ok=True, created=created, ignored=ignored,
                     invitations=AI_PARTICIPATION.public_snapshot(refreshed, 100),
+                    proactive_offers=AI_PARTICIPATION.public_initiatives_snapshot(
+                        refreshed, 50),
                     state=api_state(refreshed)))
             except Exception as exc:
                 self._json(dict(ok=False, error="invitation_sync_failed:%s" %
