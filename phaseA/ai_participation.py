@@ -540,6 +540,7 @@ def set_chat_pending_request(state, conversation_id, request_id):
             if item.get("status") != "open" or item.get("pending_request_id"):
                 raise ValueError("conversation_not_ready")
             item["pending_request_id"] = str(request_id)[:80]
+            item["last_error"] = None
             return dict(item)
     raise ValueError("conversation_not_found")
 
