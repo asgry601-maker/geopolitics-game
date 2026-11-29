@@ -545,13 +545,29 @@ def add_player_chat_message(state, conversation_id, message):
 
 
 def set_chat_pending_request(state, conversation_id, request_id):
+    """Bind one queued provider request to the correct live player conversation."""
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
+    if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 80:
+        raise ValueError("invalid_chat_request_id")
     for item in state.get("ai_diplomatic_conversations", []):
         if isinstance(item, dict) and item.get("id") == conversation_id:
+            if item.get("player_country") != state.get("player"):
+                raise ValueError("conversation_player_mismatch")
             if item.get("status") != "open" or item.get("pending_request_id"):
                 raise ValueError("conversation_not_ready")
-            item["pending_request_id"] = str(request_id)[:80]
+            initiative = next((
+                offer for offer in state.get("ai_diplomatic_initiatives", [])
+                if isinstance(offer, dict)
+                and offer.get("id") == item.get("initiative_id")
+            ), None)
+            if (initiative is None or initiative.get("status") != "pending"
+                    or initiative.get("initiator") != item.get("ai_country")
+                    or initiative.get("recipient") != item.get("player_country")):
+                raise ValueError("initiative_not_pending")
+            item["pending_request_id"] = request_id.strip()
             item["last_error"] = None
-            return dict(item)
+            return copy.deepcopy(item)
     raise ValueError("conversation_not_found")
 
 
