@@ -495,6 +495,62 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertIsNone(ai_participation.public_initiative_conversation(
             self.state, conversation["id"]))
 
+    def test_chat_pending_request_requires_current_player_and_pending_offer(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        with self.assertRaises(ValueError):
+            ai_participation.set_chat_pending_request(
+                self.state, conversation["id"], "")
+        before = copy.deepcopy(self.state)
+        self.state["player"] = "Germany"
+        with self.assertRaises(ValueError):
+            ai_participation.set_chat_pending_request(
+                self.state, conversation["id"], "request-1")
+        self.state = before
+        ai_participation.decide_ai_diplomatic_initiative(
+            self.state, offer["id"], "decline")
+        with self.assertRaises(ValueError):
+            ai_participation.set_chat_pending_request(
+                self.state, conversation["id"], "request-2")
+
+    def test_separate_ai_country_chats_keep_independent_histories_and_decisions(self):
+        base = {
+            "counterpart": "Iran",
+            "support_category": "humanitarian_support",
+            "topic": "Humanitarian coordination",
+            "proposal_summary": "Discuss civilian humanitarian cooperation.",
+        }
+        japan = ai_participation.create_ai_diplomatic_initiative(
+            self.state, dict(base, initiating_country="Japan"))["initiative"]
+        brazil = ai_participation.create_ai_diplomatic_initiative(
+            self.state, dict(base, initiating_country="Brazil",
+                             topic="Independent humanitarian dialogue"))["initiative"]
+        japan_chat = ai_participation.start_initiative_conversation(
+            self.state, japan["id"])["conversation"]
+        brazil_chat = ai_participation.start_initiative_conversation(
+            self.state, brazil["id"])["conversation"]
+        task = ai_participation.add_player_chat_message(
+            self.state, japan_chat["id"], "Let's discuss civilian aid.")
+        self.assertEqual(task["initiating_country"], "Japan")
+        self.assertEqual(
+            ai_participation.public_initiative_conversation(
+                self.state, brazil_chat["id"])["messages"],
+            brazil_chat["messages"])
+        ai_participation.decide_ai_diplomatic_initiative(
+            self.state, japan["id"], "accept")
+        self.assertEqual(
+            ai_participation.public_initiative_conversation(
+                self.state, brazil_chat["id"])["status"], "open")
+        self.assertEqual(
+            next(item for item in self.state["ai_diplomatic_initiatives"]
+                 if item["id"] == brazil["id"])["status"], "pending")
+
     def test_chat_reply_rejects_stale_request_and_invalid_text_without_mutation(self):
         offer = ai_participation.create_ai_diplomatic_initiative(
             self.state, {
