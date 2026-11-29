@@ -186,6 +186,51 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertEqual(event["agreement_proposal_id"], created["proposal"]["id"])
         self.assertEqual(event["agreement_status"], "pending")
 
+    def test_reschedule_cancels_old_event_and_requires_new_acceptance(self):
+        session = {
+            "id": "CONV-000040", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "meeting_date": "2026-12-01",
+            "meeting_accepted_by": ["Iran", "France"], "calendar_event_id": "CAL-000040",
+            "chat_enabled": True, "live_ai_status": "ready",
+        }
+        event = {"id": "CAL-000040", "linked_session_id": session["id"],
+                 "due_date": "2026-12-01", "status": "scheduled", "days_remaining": 2}
+        state = {"player": "Iran", "game_date": "2026-11-29",
+                 "conversation_sessions": [session], "calendar_events": [event]}
+        result = geopolitics.reschedule_conversation_meeting(
+            state, session["id"], "2026-12-05", actor_country="Iran")
+        self.assertEqual(result["session"]["meeting_date"], "2026-12-05")
+        self.assertEqual(session["meeting_status"], "pending_ai_acceptance")
+        self.assertEqual(session["meeting_accepted_by"], ["Iran"])
+        self.assertEqual(event["status"], "cancelled")
+        self.assertIsNone(event["days_remaining"])
+        self.assertFalse(session["chat_enabled"])
+
+    def test_cancel_meeting_cancels_event_but_preserves_agreement(self):
+        session = {"id": "CONV-000041", "meeting_status": "due",
+                   "calendar_event_id": "CAL-000041", "agreement_status": "pending",
+                   "agreement_proposal_id": "AGR-000041", "chat_enabled": True}
+        event = {"id": "CAL-000041", "linked_session_id": session["id"],
+                 "due_date": "2026-11-29", "status": "due", "days_remaining": 0}
+        state = {"player": "Iran", "game_date": "2026-11-29",
+                 "conversation_sessions": [session], "calendar_events": [event]}
+        geopolitics.cancel_conversation_meeting(
+            state, session["id"], actor_country="Iran")
+        self.assertEqual(session["meeting_status"], "cancelled")
+        self.assertEqual(event["status"], "cancelled")
+        self.assertEqual(session["agreement_status"], "pending")
+        self.assertEqual(session["agreement_proposal_id"], "AGR-000041")
+        self.assertFalse(session["chat_enabled"])
+
+    def test_reschedule_rejects_past_or_current_date(self):
+        session = {"id": "CONV-000042", "meeting_status": "confirmed"}
+        state = {"player": "Iran", "game_date": "2026-11-29",
+                 "conversation_sessions": [session], "calendar_events": []}
+        with self.assertRaises(ValueError):
+            geopolitics.reschedule_conversation_meeting(
+                state, session["id"], "2026-11-29", actor_country="Iran")
+
+
     def _multilateral_agreement_state(self):
         proposal = {
             "id": "AGR-000020", "kind": "pact", "pact_type": "trade",
