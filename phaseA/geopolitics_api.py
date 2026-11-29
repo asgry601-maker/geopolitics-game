@@ -672,7 +672,24 @@ class Handler(BaseHTTPRequestHandler):
                             and bool(content.get("reply").strip())
                             and len(content.get("reply")) <= 4000
                         )
-                        if conversation.get("conversation_type") == "inbox_message":
+                        if conversation.get("conversation_type") == "conflict_proposal":
+                            proposal = next((item for item in current.get("conflict_participation_proposals", [])
+                                             if isinstance(item, dict) and item.get("id") == conversation.get("proposal_id")), None)
+                            identity_ok = (
+                                common_identity_ok
+                                and metadata.get("task") == "conflict_proposal_chat_turn"
+                                and metadata.get("conversation_id") == conversation_id
+                                and metadata.get("proposal_id") == conversation.get("proposal_id")
+                                and metadata.get("initiating_country") == conversation.get("ai_country")
+                                and metadata.get("counterpart") == conversation.get("player_country")
+                                and content.get("proposal_id") == conversation.get("proposal_id")
+                                and content.get("initiating_country") == conversation.get("ai_country")
+                                and proposal is not None
+                                and proposal.get("status") == "pending"
+                                and proposal.get("recipient") == conversation.get("player_country")
+                                and proposal.get("initiator") == conversation.get("ai_country")
+                            )
+                        elif conversation.get("conversation_type") == "inbox_message":
                             source_message = next((
                                 item for item in current.get("inbox_messages", [])
                                 if isinstance(item, dict)
@@ -1186,7 +1203,13 @@ class Handler(BaseHTTPRequestHandler):
                         G.save(current)
                         self._json(dict(result, state=api_state(get_state(True))))
                         return
-                    if action not in ("send", "send_inbox"):
+                    if action == "start_conflict_proposal":
+                        result = AI_PARTICIPATION.start_conflict_proposal_conversation(
+                            current, body.get("proposal_id"))
+                        G.save(current)
+                        self._json(dict(result, state=api_state(get_state(True))))
+                        return
+                    if action not in ("send", "send_inbox", "send_conflict_proposal"):
                         raise ValueError("invalid_chat_action")
                     config = AI_PROVIDER_ADAPTERS.provider_configuration("deepseek")
                     if not config or not config.get("configured"):
@@ -1194,6 +1217,9 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     if action == "send_inbox":
                         task = AI_PARTICIPATION.add_inbox_chat_message(
+                            current, body.get("conversation_id"), body.get("message"))
+                    elif action == "send_conflict_proposal":
+                        task = AI_PARTICIPATION.add_conflict_proposal_chat_message(
                             current, body.get("conversation_id"), body.get("message"))
                     else:
                         task = AI_PARTICIPATION.add_player_chat_message(
