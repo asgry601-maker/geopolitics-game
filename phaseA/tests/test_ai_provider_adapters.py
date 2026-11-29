@@ -105,6 +105,8 @@ class ProviderAdapterTests(unittest.TestCase):
         import ai_manager
         import ai_response_gateway
 
+        # Drain unrelated pending messages left by other test cases.
+        ai_manager.poll_messages("deepseek", 30)
         request_payload = {
             "scope": "game_only",
             "prompt": {
