@@ -302,7 +302,10 @@ _ROLE_PAYLOAD_RULES = {
         "allowed": ("counterpart", "topic", "proposal_summary",
                     "response_position", "public_message", "request_direction",
                     "support_category", "participation_status",
-                    "participating_countries"),
+                    "participating_countries", "invitation_id",
+                    "reviewing_country", "participation_decision",
+                    "decision_summary"),
+        "participation_decision": ("accept", "decline", "pending"),
         "response_position": ("supportive", "neutral", "opposed", "pending"),
         "request_direction": ("player_requests_ai", "ai_requests_player",
                               "ai_offers_player", "player_offers_ai"),
@@ -372,7 +375,8 @@ def validate_role_payload(provider, role, payload):
             if payload[field] not in rule[field]:
                 return False, "invalid_" + field
     for field in ("component", "counterpart", "topic", "proposal_summary",
-                  "public_message", "summary", "headline", "event_id", "reply", "topic"):
+                  "public_message", "summary", "headline", "event_id", "reply", "topic",
+                  "invitation_id", "reviewing_country", "decision_summary"):
         if field in payload:
             value = payload[field]
             if not isinstance(value, str) or not value.strip() or len(value) > 2000:
