@@ -36,15 +36,18 @@ def create_invitation(state, initiator, recipient, origin="player"):
     """Create a pending political invitation; never starts or changes a war."""
     if not isinstance(state, dict) or not isinstance(state.get("world"), dict):
         raise ValueError("active_game_required")
+    player_country = state.get("player")
+    if not _country_exists(state, player_country):
+        raise ValueError("invalid_player_country")
     if origin not in ("player", "ai"):
         raise ValueError("invalid_invitation_origin")
     if not _country_exists(state, initiator) or not _country_exists(state, recipient):
         raise ValueError("unknown_country")
     if initiator == recipient:
         raise ValueError("same_country_not_allowed")
-    if origin == "player" and initiator != state.get("player"):
+    if origin == "player" and initiator != player_country:
         raise ValueError("player_may_only_invite_from_own_country")
-    if origin == "ai" and initiator == state.get("player"):
+    if origin == "ai" and initiator == player_country:
         raise ValueError("ai_origin_cannot_impersonate_player")
 
     records = _records(state)
