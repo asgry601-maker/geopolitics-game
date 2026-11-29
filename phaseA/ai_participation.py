@@ -1082,6 +1082,50 @@ def public_initiative_conversation(state, conversation_id):
     return None
 
 
+
+def build_meeting_chat_task(state, session, responding_country):
+    """Build a bounded reply task for one AI participant in a due meeting."""
+    if not isinstance(state, dict) or not isinstance(session, dict):
+        raise ValueError("invalid_meeting_chat_input")
+    meeting_id = session.get("id")
+    matches = [item for item in state.get("conversation_sessions", [])
+               if isinstance(item, dict) and item.get("id") == meeting_id]
+    if (not isinstance(meeting_id, str) or not meeting_id or len(matches) != 1
+            or matches[0].get("meeting_status") != "due"
+            or not matches[0].get("chat_enabled") or not state.get("live_ai_active")):
+        raise ValueError("meeting_chat_not_active")
+    stored = matches[0]
+    player = state.get("player")
+    if responding_country == player or responding_country not in (stored.get("participants") or []):
+        raise ValueError("invalid_meeting_chat_participant")
+    messages = stored.get("messages") or []
+    if not isinstance(messages, list) or not messages:
+        raise ValueError("meeting_chat_has_no_messages")
+    latest = messages[-1]
+    if not isinstance(latest, dict) or latest.get("sender_country") != player:
+        raise ValueError("latest_meeting_message_not_from_player")
+    history = []
+    for item in messages[-12:]:
+        if isinstance(item, dict):
+            history.append({
+                "sender_country": str(item.get("sender_country") or "")[:80],
+                "body": str(item.get("body") or "")[:1000],
+                "sequence": int(item.get("sequence") or 0),
+            })
+    return {
+        "task": "meeting_chat_turn",
+        "meeting_id": meeting_id,
+        "responding_country": responding_country,
+        "counterpart": str(player or "")[:80],
+        "topic": str(stored.get("topic") or "گفت‌وگوی دیپلماتیک")[:120],
+        "visibility_mode": str(stored.get("visibility_mode") or "public")[:20],
+        "in_reply_to_message_id": str(latest.get("id") or "")[:100],
+        "chat_history": history,
+        "instruction": "Reply as this country in the diplomatic meeting. Stay within peaceful political, economic, humanitarian and mediation topics. Do not decide agreements or claim a binding commitment.",
+    }
+
+
+
 def build_meeting_review_task(state, session, reviewer_country):
     """Build an isolated, high-level political review for one meeting invitee."""
     if not isinstance(state, dict) or not isinstance(session, dict):
