@@ -165,7 +165,18 @@ def build_prompt(provider, role, user_text=None, game_context=None):
             task_data = json.loads(user_text)
         except (TypeError, ValueError):
             task_data = {}
-        if isinstance(task_data, dict) and task_data.get("task") == "initiative_chat_turn":
+        if isinstance(task_data, dict) and task_data.get("task") == "meeting_chat_turn":
+            instruction += (
+                " For task=meeting_chat_turn, act only as the exact responding_country in "
+                "the supplied active diplomatic meeting. Read chat_history and answer the "
+                "latest player message. Return counterpart, topic, proposal_summary, "
+                "meeting_id, responding_country, in_reply_to_message_id and reply. "
+                "Do not claim to sign or approve an agreement, do not invent other countries' "
+                "positions, and do not reveal confidential information outside this thread. "
+                "Keep discussion peaceful and non-operational; no weapons, tactics, targeting "
+                "or attack planning."
+            )
+        elif isinstance(task_data, dict) and task_data.get("task") == "initiative_chat_turn":
             instruction += (
                 " For task=initiative_chat_turn, act as the exact initiating_country in a "
                 "private ongoing conversation with counterpart. Read chat_history, answer "
