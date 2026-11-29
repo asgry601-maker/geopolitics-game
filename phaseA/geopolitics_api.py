@@ -73,6 +73,7 @@ import ai_scope_guard as AI_SCOPE_GUARD  # noqa: E402
 import ai_provider_adapters as AI_PROVIDER_ADAPTERS  # noqa: E402
 import ai_orchestrator as AI_ORCHESTRATOR  # noqa: E402
 import ai_response_gateway as AI_RESPONSE_GATEWAY  # noqa: E402
+import ai_participation as AI_PARTICIPATION  # noqa: E402
 
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
@@ -263,6 +264,7 @@ def api_state(s):
         agreement_proposals=(s.get("agreement_proposals") or [])[-150:],
         agreement_history=(s.get("agreement_history") or [])[-100:],
         agreement_sequence=s.get("agreement_sequence", 0),
+        conflict_participation_proposals=AI_PARTICIPATION.public_snapshot(s, 100),
         diplomatic_history=(s.get("diplomatic_history") or [])[-100:],
         player_sanctions=s.get("player_sanctions", {}),
         player_sanction_history=(s.get("player_sanction_history") or [])[-50:],
@@ -918,6 +920,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
                 self._json(dict(ok=False, error="خطا در خروج از اتحاد: %s" % exc), 500)
+        elif path == "api/conflict-participation/request":
+            if s is None:
+                self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    result = AI_PARTICIPATION.create_invitation(
+                        current, current.get("player"), body.get("country"),
+                        origin="player")
+                    G.save(current)
+                self._json(dict(result, state=api_state(get_state(True))))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="خطا در ثبت درخواست دیپلماتیک: %s" % exc), 500)
+        elif path == "api/conflict-participation/decision":
+            if s is None:
+                self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    result = AI_PARTICIPATION.decide_invitation(
+                        current, body.get("proposal_id"),
+                        current.get("player"), body.get("decision"))
+                    G.save(current)
+                self._json(dict(result, state=api_state(get_state(True))))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="خطا در ثبت پاسخ دیپلماتیک: %s" % exc), 500)
         elif path == "api/diplomacy/action":
             if s is None:
                 self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
