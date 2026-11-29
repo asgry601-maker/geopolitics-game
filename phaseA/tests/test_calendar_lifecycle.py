@@ -292,6 +292,35 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertEqual(session["agreement_proposal_id"], "AGR-000041")
         self.assertFalse(session["chat_enabled"])
 
+    def test_meeting_party_cannot_change_or_repeat_final_decision(self):
+        session = {
+            "id": "CONV-MEETING-DECISION-LOCK",
+            "participants": ["Iran", "France", "Japan"],
+            "meeting_status": "pending_ai_acceptance",
+            "meeting_date": "2026-12-05",
+            "meeting_proposed_by": "Iran",
+            "meeting_accepted_by": ["Iran"],
+            "meeting_party_decisions": {
+                "Iran": {"decision": "accept", "date": "2026-11-29", "source": "player"}
+            },
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29", "live_ai_active": True,
+            "conversation_sessions": [session], "calendar_events": [],
+            "calendar_sequence": 0,
+        }
+        first = geopolitics.decide_conversation_meeting(
+            state, session["id"], "accept", actor_country="France")
+        self.assertFalse(first.get("duplicate", False))
+        replay = geopolitics.decide_conversation_meeting(
+            state, session["id"], "accept", actor_country="France")
+        self.assertTrue(replay.get("duplicate", False))
+        with self.assertRaises(ValueError):
+            geopolitics.decide_conversation_meeting(
+                state, session["id"], "reject", actor_country="France")
+        self.assertEqual(session["meeting_accepted_by"].count("France"), 1)
+        self.assertEqual(session["meeting_party_decisions"]["France"]["decision"], "accept")
+
     def test_meeting_records_each_party_acceptance_and_response_date(self):
         session = {
             "id": "CONV-000043", "participants": ["Iran", "France", "Japan"],
