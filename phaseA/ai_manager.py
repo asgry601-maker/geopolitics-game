@@ -1066,23 +1066,26 @@ def find_active_workflow(provider, role, task_metadata):
 
 
 def find_workflow_by_identity(provider, role, task_metadata):
-    """Find any retained workflow for a stable public-event identity.
-
-    Unlike find_active_workflow, this also returns completed records so a
-    replayed game event after restart cannot be queued a second time.
-    """
+    """Find a retained workflow by its stable, allowlisted task identity."""
     safe = _safe_recovery_task_metadata(task_metadata)
-    if (safe.get("task") != "public_event_reaction"
-            or not safe.get("event_id") or not safe.get("target_role")):
+    task = safe.get("task")
+    identity_keys = {
+        "public_event_reaction": ("event_id", "target_role"),
+        "meeting_chat_turn": ("meeting_id", "responding_country", "in_reply_to_message_id"),
+        "initiative_chat_turn": ("conversation_id",),
+        "inbox_message_chat_turn": ("conversation_id",),
+        "conflict_proposal_chat_turn": ("conversation_id",),
+    }.get(task)
+    if not identity_keys or any(not safe.get(key) for key in identity_keys):
         return None
     with _LOCK:
         matches = [
             request for request in _REQUESTS.values()
             if request.get("recipient") == str(provider)
             and request.get("recipient_role") == str(role)
-            and request.get("task_metadata", {}).get("task") == "public_event_reaction"
-            and request.get("task_metadata", {}).get("event_id") == safe.get("event_id")
-            and request.get("task_metadata", {}).get("target_role") == safe.get("target_role")
+            and request.get("task_metadata", {}).get("task") == task
+            and all(request.get("task_metadata", {}).get(key) == safe.get(key)
+                    for key in identity_keys)
         ]
         if not matches:
             return None
