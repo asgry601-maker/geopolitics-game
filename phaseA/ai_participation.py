@@ -364,6 +364,23 @@ def create_ai_diplomatic_initiative(state, payload):
     return dict(ok=True, initiative=dict(item))
 
 
+def decide_ai_diplomatic_initiative(state, initiative_id, decision):
+    if decision not in ("accept", "decline"):
+        raise ValueError("invalid_initiative_decision")
+    records = state.get("ai_diplomatic_initiatives")
+    if not isinstance(records, list):
+        raise ValueError("initiative_not_found")
+    for item in records:
+        if isinstance(item, dict) and item.get("id") == initiative_id:
+            if item.get("status") != "pending":
+                raise ValueError("initiative_already_decided")
+            item["status"] = "accepted" if decision == "accept" else "declined"
+            item["decision"] = decision
+            item["decision_date"] = _date(state)
+            return dict(ok=True, initiative=dict(item))
+    raise ValueError("initiative_not_found")
+
+
 def public_initiatives_snapshot(state, limit=50):
     if not isinstance(state, dict):
         return []
