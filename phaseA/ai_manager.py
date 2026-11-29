@@ -336,8 +336,8 @@ _ROLE_PAYLOAD_RULES = {
                     "participating_countries", "invitation_id",
                     "reviewing_country", "participation_decision",
                     "decision_summary", "initiating_country", "meeting_id",
-                    "meeting_decision", "no_offer",
-                    "reply", "conversation_id", "proposal_id", "meeting_id", "meeting_decision", "agreement_decision"),
+                    "meeting_decision", "no_offer", "reply",
+                    "conversation_id", "proposal_id", "agreement_decision"),
         "participation_decision": ("accept", "decline", "pending"),
         "agreement_decision": ("accept", "reject"),
         "meeting_decision": ("accept", "reject"),
@@ -1040,6 +1040,8 @@ def find_active_workflow(provider, role, task_metadata):
     identity_keys = {
         "independent_diplomatic_review": (
             "invitation_id", "reviewing_country", "requesting_country"),
+        "independent_meeting_review": (
+            "meeting_id", "reviewing_country", "requesting_country"),
         "proactive_diplomatic_initiative": (
             "initiating_country", "counterpart", "game_date"),
         "initiative_chat_turn": ("conversation_id",),
