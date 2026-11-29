@@ -2,6 +2,7 @@
 from __future__ import unicode_literals
 
 import copy
+import json
 import unittest
 
 import ai_participation
@@ -424,6 +425,29 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertIsNone(updated["pending_request_id"])
         self.assertEqual(updated["messages"][-1]["sender"], "ai")
         self.assertEqual(len(updated["messages"]), 3)
+
+    def test_chat_task_stays_within_prompt_input_limit(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "T" * 160,
+                "proposal_summary": "S" * 700,
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        for index in range(4):
+            conversation["messages"].append({
+                "id": str(index), "sender": "player" if index % 2 == 0 else "ai",
+                "country": "Japan", "text": "H" * 1000,
+                "created_date": "2026-11-29",
+            })
+        task = ai_participation.add_player_chat_message(
+            self.state, conversation["id"], "M" * 1000)
+        self.assertEqual(len(task["chat_history"]), 5)
+        self.assertTrue(all(len(item["text"]) <= 300
+                            for item in task["chat_history"]))
+        encoded = json.dumps(task, ensure_ascii=False, separators=(",", ":"))
+        self.assertLessEqual(len(encoded), 4000)
 
     def test_offer_decision_closes_chat_and_prevents_further_messages(self):
         offer = ai_participation.create_ai_diplomatic_initiative(
