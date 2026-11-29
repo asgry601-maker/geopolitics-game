@@ -47,11 +47,18 @@ def create_player_request(recipient, recipient_role, player_message,
     if not allowed:
         ai_manager.record_event("ai_chat_scope_rejected", detail=reason)
         return False, reason
+    # The caller must supply context assembled server-side from the trusted
+    # engine adapter. Prompt builder applies a second role-specific allowlist
+    # and keeps the player's text separate from fixed system instructions.
+    import ai_prompt_builder
+    prompt_ok, prompt = ai_prompt_builder.build_prompt(
+        "deepseek", "player_chat", player_message, game_context)
+    if not prompt_ok:
+        ai_manager.record_event("ai_prompt_build_rejected", detail=prompt)
+        return False, prompt
     payload = {
         "scope": "game_only",
-        "player_message": player_message.strip(),
-        "game_context": copy.deepcopy(game_context),
-        "scope_instruction": ai_scope_guard.provider_instruction(),
+        "prompt": prompt,
     }
     return ai_manager.create_workflow_request(
         "game_engine", "game_runtime", recipient, recipient_role, payload,
