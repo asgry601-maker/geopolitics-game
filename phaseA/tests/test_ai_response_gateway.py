@@ -52,6 +52,28 @@ class ScopeGuardTests(unittest.TestCase):
         self.assertFalse(ai_manager.validate_role_payload(
             "deepseek", "diplomacy", payload)[0])
 
+    def test_direct_conflict_participation_request_is_in_game_scope(self):
+        ok, reason = ai_scope_guard.check_player_message(
+            "در بازی از روسیه درخواست کنم به جنگ بپیوندد؟",
+            {"game_active": True, "player_country": "Iran"})
+        self.assertTrue(ok)
+        self.assertIsNone(reason)
+
+    def test_diplomacy_contract_accepts_abstract_participation_status_only(self):
+        payload = {
+            "counterpart": "Russia",
+            "topic": "abstract conflict participation request",
+            "proposal_summary": "Request to become a direct participant; no operational details",
+            "request_direction": "player_requests_ai",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+        }
+        self.assertTrue(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+        payload["participation_status"] = "launch_attack"
+        self.assertFalse(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+
     def test_english_peace_talks_are_in_game_scope(self):
         ok, reason = ai_scope_guard.check_player_message(
             "What peace talks and de-escalation options exist in this game?",
