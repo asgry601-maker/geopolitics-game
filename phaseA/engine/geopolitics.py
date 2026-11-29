@@ -1566,6 +1566,75 @@ def decide_conversation_meeting(s, conversation_id, decision, actor_country=None
     return dict(ok=True, confirmed=True, session=session, calendar_event=event)
 
 
+def reschedule_conversation_meeting(s, conversation_id, new_date, actor_country=None):
+    """ثبت درخواست تغییر موعد؛ همه طرف‌ها باید تاریخ تازه را دوباره تأیید کنند."""
+    session = get_conversation_session(s, conversation_id)
+    if not session:
+        raise ValueError("نشست موردنظر پیدا نشد.")
+    if actor_country and actor_country != s.get("player"):
+        raise ValueError("فقط بازیکن می‌تواند درخواست تغییر موعد ثبت کند.")
+    if session.get("meeting_status") not in ("confirmed", "due"):
+        raise ValueError("فقط نشست قطعی یا فرارسیده قابل زمان‌بندی مجدد است.")
+    try:
+        requested = datetime.date.fromisoformat(str(new_date))
+        current = datetime.date.fromisoformat(str(s.get("game_date", "")))
+    except (TypeError, ValueError):
+        raise ValueError("تاریخ جدید معتبر نیست.")
+    if requested <= current:
+        raise ValueError("تاریخ جدید باید بعد از روز فعلی بازی باشد.")
+    old_event_id = session.get("calendar_event_id")
+    for event in s.get("calendar_events") or []:
+        if isinstance(event, dict) and (
+                (old_event_id and event.get("id") == old_event_id)
+                or event.get("linked_session_id") == conversation_id):
+            event["status"] = "cancelled"
+            event["days_remaining"] = None
+            event["cancel_reason"] = "rescheduled"
+    session["meeting_date"] = requested.isoformat()
+    session["meeting_status"] = "pending_ai_acceptance"
+    session["meeting_accepted_by"] = [s.get("player")]
+    session["calendar_event_id"] = None
+    session["chat_enabled"] = False
+    session["live_ai_status"] = "locked_until_phase_f"
+    session["updated_date"] = s.get("game_date", "")
+    session["rescheduled_from"] = old_event_id
+    msg(s, "درخواست تغییر موعد نشست %s به %s ثبت شد؛ تأیید دوباره طرف‌ها لازم است." %
+        (conversation_id, requested.isoformat()))
+    return dict(ok=True, confirmed=False, session=session, calendar_event=None,
+                note="موعد قبلی لغو شد؛ تاریخ جدید پس از تأیید همه طرف‌ها قطعی می‌شود.")
+
+
+def cancel_conversation_meeting(s, conversation_id, actor_country=None):
+    """لغو نشست و رویداد تقویم مرتبط؛ توافق متصل مستقل باقی می‌ماند."""
+    session = get_conversation_session(s, conversation_id)
+    if not session:
+        raise ValueError("نشست موردنظر پیدا نشد.")
+    if actor_country and actor_country != s.get("player"):
+        raise ValueError("فقط بازیکن می‌تواند نشست را لغو کند.")
+    if session.get("meeting_status") in ("cancelled", "rejected"):
+        return dict(ok=True, duplicate=True, session=session, calendar_event=None)
+    if session.get("meeting_status") not in (
+            "confirmed", "due", "pending_ai_acceptance", "pending_player_acceptance"):
+        raise ValueError("وضعیت فعلی نشست قابل لغو نیست.")
+    event_id = session.get("calendar_event_id")
+    event = None
+    for candidate in s.get("calendar_events") or []:
+        if isinstance(candidate, dict) and (
+                (event_id and candidate.get("id") == event_id)
+                or candidate.get("linked_session_id") == conversation_id):
+            candidate["status"] = "cancelled"
+            candidate["days_remaining"] = None
+            candidate["cancel_reason"] = "meeting_cancelled"
+            event = candidate
+    session["meeting_status"] = "cancelled"
+    session["chat_enabled"] = False
+    session["live_ai_status"] = "locked_until_phase_f"
+    session["updated_date"] = s.get("game_date", "")
+    msg(s, "نشست %s لغو شد." % conversation_id)
+    return dict(ok=True, session=session, calendar_event=event,
+                note="نشست لغو شد؛ توافق مرتبط به‌صورت مستقل حفظ شده است.")
+
+
 def register_ai_meeting_proposal(s, initiator_country, participants, meeting_date,
                                  topic="نشست دیپلماتیک", visibility_mode="public",
                                  negotiation_type="standard", source="inbox", context=None):
