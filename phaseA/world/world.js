@@ -3944,6 +3944,7 @@ function renderAIWorkflowMonitor(data) {
   var counts = workflow.counts || {};
   var health = data && data.health ? data.health : {};
   var orchestrator = health.orchestrator || {};
+  var persistence = health.workflow_persistence || {};
   var workers = health.provider_workers || {};
   var capacity = workflow.capacity || {};
   var providerCapacity = capacity.providers || {};
@@ -3961,6 +3962,9 @@ function renderAIWorkflowMonitor(data) {
     : "ظرفیت کلی: " + (capacity.active || 0) + "/" + (capacity.global_limit || workflow.max_requests || "—");
   var lines = [
     "هماهنگ‌کننده خودکار: " + (orchestrator.running ? "فعال" : "غیرفعال"),
+    "ذخیره پایدار: " + (persistence.enabled ? "فعال" : "غیرفعال") +
+      " · آخرین ذخیره: " + (persistence.last_save ? new Date(persistence.last_save * 1000).toLocaleTimeString() : "هنوز انجام نشده") +
+      (persistence.last_error ? " · خطای ذخیره" : ""),
     saturation,
     "ظرفیت کشورها/ارائه‌دهندگان: " + (providerParts.join(" · ") || "در دسترس نیست"),
     "رد به علت ظرفیت: کلی " + (capacity.rejected_global || 0) + " · ارائه‌دهنده " + (capacity.rejected_provider || 0),
