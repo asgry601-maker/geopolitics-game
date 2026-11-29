@@ -275,5 +275,21 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(result["circuit"], "circuit_open")
         self.assertEqual(before, after)
 
+
+    def test_public_circuit_status_reports_safe_cooldown_metadata(self):
+        import provider_resilience
+        provider_resilience.reset("deepseek")
+        for unused in range(3):
+            provider_resilience.record_failure("deepseek", "network_timeout", now=100.0)
+        status = provider_resilience.public_status(now=110.0)
+        deepseek = status["deepseek"]
+        self.assertEqual(deepseek["state"], "open")
+        self.assertEqual(deepseek["consecutive_failures"], 3)
+        self.assertEqual(deepseek["cooldown_remaining_seconds"], 20)
+        self.assertEqual(deepseek["failure_threshold"], 3)
+        self.assertEqual(deepseek["last_error"], "network_timeout")
+        self.assertNotIn("key", json.dumps(status).lower())
+        self.assertEqual(status["openai"]["state"], "closed")
+
 if __name__ == "__main__":
     unittest.main()
