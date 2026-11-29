@@ -201,15 +201,25 @@ def create_ai_invitations_from_diplomacy(state, payload):
 def build_independent_review_task(state, proposal):
     """Build one country-specific, non-operational AI review task.
 
-    The caller must enqueue a separate workflow for every invitation. No
-    response or decision is shared between countries.
+    Resolve the invitation from trusted state instead of trusting a possibly
+    stale caller copy. Each invitation is reviewed independently.
     """
     if not isinstance(state, dict) or not isinstance(proposal, dict):
         raise ValueError("invalid_review_input")
-    if proposal.get("status") != "pending":
+    proposal_id = proposal.get("id")
+    if not isinstance(proposal_id, str) or not proposal_id:
+        raise ValueError("invitation_not_found")
+    stored = None
+    for item in _records(state):
+        if isinstance(item, dict) and item.get("id") == proposal_id:
+            stored = item
+            break
+    if stored is None:
+        raise ValueError("invitation_not_found")
+    if stored.get("status") != "pending":
         raise ValueError("invitation_not_pending")
-    reviewer = proposal.get("recipient")
-    requester = proposal.get("initiator")
+    reviewer = stored.get("recipient")
+    requester = stored.get("initiator")
     if not _country_exists(state, reviewer) or not _country_exists(state, requester):
         raise ValueError("unknown_review_country")
     if reviewer == state.get("player"):
@@ -219,7 +229,7 @@ def build_independent_review_task(state, proposal):
         raise ValueError("review_country_data_unavailable")
     return {
         "task": "independent_diplomatic_review",
-        "invitation_id": str(proposal.get("id", ""))[:40],
+        "invitation_id": str(stored.get("id", ""))[:40],
         "reviewing_country": reviewer,
         "requesting_country": requester,
         "player_country": str(state.get("player", ""))[:80],
@@ -237,7 +247,6 @@ def build_independent_review_task(state, proposal):
             "No operational or military execution details."
         ),
     }
-
 
 def record_ai_review_decision(state, proposal_id, reviewer_country,
                                 decision, summary="", requesting_country=None):
