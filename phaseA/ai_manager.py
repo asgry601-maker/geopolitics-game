@@ -1031,19 +1031,32 @@ def claim_restart_recovery(request_id):
 
 
 def find_active_workflow(provider, role, task_metadata):
-    """Find an existing active request matching stable, allowlisted task identity."""
+    """Find an active replacement by stable task identity, not prompt contents."""
     safe = _safe_recovery_task_metadata(task_metadata)
-    if not safe:
+    task = safe.get("task")
+    identity_keys = {
+        "independent_diplomatic_review": (
+            "invitation_id", "reviewing_country", "requesting_country"),
+        "proactive_diplomatic_initiative": (
+            "initiating_country", "counterpart", "game_date"),
+        "initiative_chat_turn": ("conversation_id",),
+        "inbox_message_chat_turn": ("conversation_id",),
+        "conflict_proposal_chat_turn": ("conversation_id",),
+    }.get(task)
+    if not identity_keys or any(key not in safe for key in identity_keys):
         return None
     with _LOCK:
         for request in _REQUESTS.values():
+            current = request.get("task_metadata", {})
             if (request.get("recipient") == str(provider)
                     and request.get("recipient_role") == str(role)
                     and request.get("status") in ("queued", "processing")
-                    and all(request.get("task_metadata", {}).get(key) == value
-                            for key, value in safe.items())):
+                    and current.get("task") == task
+                    and all(current.get(key) == safe.get(key)
+                            for key in identity_keys)):
                 return _copy_workflow_request(request)
     return None
+
 
 
 def finish_restart_recovery(request_id, action, replacement_request_id=None):
