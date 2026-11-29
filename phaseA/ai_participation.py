@@ -262,7 +262,7 @@ def record_ai_review_decision(state, proposal_id, reviewer_country,
         raise ValueError("invitation_already_decided")
     if proposal.get("recipient") != reviewer_country:
         raise ValueError("reviewer_country_mismatch")
-    proposal["status"] = decision if decision in ("accepted", "declined") else "pending"
+    proposal["status"] = {"accept": "accepted", "decline": "declined",\n                          "pending": "pending"}[decision]
     proposal["decision_by"] = reviewer_country
     proposal["decision_source"] = "ai_recommendation"
     proposal["decision_summary"] = summary
