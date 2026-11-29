@@ -1,0 +1,34 @@
+name: Phase A Python tests
+
+on:
+  push:
+    branches:
+      - phase-B-dashboard-development
+  pull_request:
+    branches:
+      - phase-B-dashboard-development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Python 3.8 unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: phaseA
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.8
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+
+      - name: Run AI unit tests
+        env:
+          PYTHONPATH: .
+        run: python -m unittest discover -s tests -p "test_*.py" -v
