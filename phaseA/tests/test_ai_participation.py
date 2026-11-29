@@ -472,5 +472,51 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, conversation["id"], "Can we continue?")
 
 
+    def test_public_chat_snapshot_is_detached_and_private_to_current_player(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        snapshot = ai_participation.public_initiative_conversation(
+            self.state, conversation["id"])
+        snapshot["messages"].append({"sender": "player", "text": "outside edit"})
+        stored = next(
+            item for item in self.state["ai_diplomatic_conversations"]
+            if item["id"] == conversation["id"])
+        self.assertEqual(len(stored["messages"]), 1)
+        self.state["player"] = "Germany"
+        self.assertIsNone(ai_participation.public_initiative_conversation(
+            self.state, conversation["id"]))
+
+    def test_chat_reply_rejects_stale_request_and_invalid_text_without_mutation(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        ai_participation.add_player_chat_message(
+            self.state, conversation["id"], "Please clarify the proposal.")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "request-current")
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "request-stale", "A reply.")
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "request-current", "   ")
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "request-current", "R" * 4001)
+        self.assertEqual(self.state, before)
+
+
 if __name__ == "__main__":
     unittest.main()
