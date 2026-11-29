@@ -32,8 +32,8 @@ _CONSUMER_BY_ROLE = {
 }
 
 
-def create_player_request(sender, sender_role, recipient, recipient_role,
-                          player_message, game_context, timeout_seconds=180):
+def create_player_request(recipient, recipient_role, player_message,
+                          game_context, timeout_seconds=180):
     """Gate a player's live-chat message before it enters the AI workflow."""
     allowed, reason = ai_scope_guard.check_player_message(
         player_message, game_context)
