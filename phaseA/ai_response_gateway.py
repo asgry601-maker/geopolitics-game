@@ -132,7 +132,8 @@ def create_internal_request(provider, role, state, engine, task_input=None,
                     for key in ("task", "initiating_country", "counterpart",
                                 "invitation_id", "reviewing_country",
                                 "requesting_country", "conversation_id", "initiative_id",
-                                "inbox_message_id", "message_type", "proposal_id", "game_date")
+                                "inbox_message_id", "message_type", "proposal_id", "game_date",
+                                "event_id", "target_role")
                     if key in decoded_task
                 }
         except (TypeError, ValueError):
@@ -263,7 +264,7 @@ def dispatch_pending_public_events(state, engine, limit=20):
     except (TypeError, ValueError):
         count = 20
 
-    result = {"queued": 0, "rejected": 0, "items": []}
+    result = {"queued": 0, "rejected": 0, "duplicates": 0, "items": []}
     for role in ("diplomacy", "world_reactions", "news_chat"):
         pending = ai_event_dispatcher.pending_events("deepseek", role, count)
         for item in pending:
@@ -273,8 +274,36 @@ def dispatch_pending_public_events(state, engine, limit=20):
                     "deepseek", role, item.get("dispatch_id"), "rejected")
                 result["rejected"] += 1
                 continue
+            event_id = event_data.get("event_id")
+            if not isinstance(event_id, str) or not event_id:
+                ai_event_dispatcher.acknowledge_event(
+                    "deepseek", role, item.get("dispatch_id"), "rejected")
+                result["rejected"] += 1
+                continue
+            identity = {
+                "task": "public_event_reaction",
+                "event_id": event_id,
+                "target_role": role,
+            }
+            existing = ai_manager.find_workflow_by_identity(
+                "deepseek", role, identity)
+            if existing is not None and existing.get("status") in (
+                    "queued", "processing", "completed"):
+                acknowledged = ai_event_dispatcher.acknowledge_event(
+                    "deepseek", role, item.get("dispatch_id"), "processed")
+                result.setdefault("duplicates", 0)
+                result["duplicates"] += 1
+                result["items"].append({
+                    "dispatch_id": item.get("dispatch_id"),
+                    "role": role,
+                    "request_id": existing.get("request_id"),
+                    "acknowledged": bool(acknowledged),
+                    "duplicate": True,
+                })
+                continue
+
             task_input = json.dumps(
-                {"public_event_metadata": event_data},
+                dict(identity, public_event_metadata=event_data),
                 ensure_ascii=False, separators=(",", ":"))
             ok, request = create_internal_request(
                 "deepseek", role, state, engine, task_input=task_input)
