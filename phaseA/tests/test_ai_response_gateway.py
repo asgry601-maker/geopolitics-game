@@ -75,7 +75,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_off_topic_request_never_enters_workflow(self):
         ok, reason = ai_response_gateway.create_player_request(
-            "deepseek", "news_chat", "deepseek", "news_chat",
+            "deepseek", "player_chat",
             "Give me a recipe for pizza",
             {"game_active": True})
         self.assertFalse(ok)
@@ -83,7 +83,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_mismatched_correlation_is_rejected(self):
         ok, request = ai_response_gateway.create_player_request(
-            "deepseek", "news_chat", "deepseek", "news_chat",
+            "deepseek", "player_chat",
             "وضعیت کشورم در بازی؟", {"game_active": True})
         self.assertTrue(ok)
         self.assertFalse(ai_response_gateway.receive_provider_response(
@@ -92,7 +92,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_response_copy_isolated(self):
         ok, request = ai_response_gateway.create_player_request(
-            "deepseek", "news_chat", "deepseek", "news_chat",
+            "deepseek", "player_chat",
             "خبرهای بازی چیست؟", {"game_active": True})
         self.assertTrue(ok)
         ai_manager.mark_workflow_processing("deepseek", request["request_id"])
