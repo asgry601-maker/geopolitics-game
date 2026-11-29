@@ -144,7 +144,9 @@ def build_prompt(provider, role, user_text=None, game_context=None):
     )
     user_payload = {"game_context": role_context}
     if user_text is not None:
-        user_payload["untrusted_player_message"] = user_text.strip()
+        input_key = ("untrusted_player_message" if str(role) == "player_chat"
+                     else "untrusted_task_input")
+        user_payload[input_key] = user_text.strip()
     user_message = json.dumps(
         user_payload, ensure_ascii=False, separators=(",", ":"))
     return True, {
