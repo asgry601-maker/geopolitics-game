@@ -305,5 +305,81 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, proposal["id"], "Iran", "accept", "Yes.")
 
 
+    def test_proactive_diplomacy_task_is_specific_to_one_ai_country(self):
+        task = ai_participation.build_proactive_diplomacy_task(
+            self.state, "Japan")
+        self.assertEqual(task["initiating_country"], "Japan")
+        self.assertEqual(task["counterpart"], "Iran")
+        self.assertIn("humanitarian_support",
+                      task["allowed_initiative_types"])
+
+    def test_proactive_diplomacy_task_rejects_player_country(self):
+        with self.assertRaises(ValueError):
+            ai_participation.build_proactive_diplomacy_task(
+                self.state, "Iran")
+
+    def test_proactive_ai_offer_is_stored_pending_and_requires_player_decision(self):
+        payload = {
+            "initiating_country": "Japan",
+            "counterpart": "Iran",
+            "support_category": "civilian_economic_support",
+            "topic": "Civilian trade cooperation",
+            "proposal_summary": "Offer to explore a non-binding civilian trade dialogue.",
+        }
+        result = ai_participation.create_ai_diplomatic_initiative(
+            self.state, payload)
+        offer = result["initiative"]
+        self.assertEqual(offer["status"], "pending")
+        self.assertEqual(offer["initiator"], "Japan")
+        ai_participation.decide_ai_diplomatic_initiative(
+            self.state, offer["id"], "accept")
+        self.assertEqual(
+            self.state["ai_diplomatic_initiatives"][0]["status"], "accepted")
+        self.assertEqual(self.state["at_war"], ["Iran", "France"])
+
+    def test_proactive_ai_offer_cannot_claim_another_country_or_unsafe_category(self):
+        payload = {
+            "initiating_country": "Iran",
+            "counterpart": "Iran",
+            "support_category": "civilian_economic_support",
+            "topic": "Trade",
+            "proposal_summary": "Offer.",
+        }
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_diplomatic_initiative(
+                self.state, payload)
+        payload["initiating_country"] = "Japan"
+        payload["support_category"] = "direct_conflict_participation"
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_diplomatic_initiative(
+                self.state, payload)
+
+    def test_proactive_ai_no_offer_does_not_create_record(self):
+        result = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {"no_offer": True})
+        self.assertTrue(result["no_offer"])
+        self.assertEqual(
+            self.state.get("ai_diplomatic_initiatives", []), [])
+
+    def test_ai_initiative_decisions_are_independent(self):
+        base = {
+            "counterpart": "Iran",
+            "support_category": "political_support",
+            "topic": "Political dialogue",
+            "proposal_summary": "A non-binding offer for dialogue.",
+        }
+        first = dict(base, initiating_country="Japan")
+        second = dict(base, initiating_country="Brazil",
+                      topic="Another political dialogue")
+        a = ai_participation.create_ai_diplomatic_initiative(
+            self.state, first)["initiative"]
+        b = ai_participation.create_ai_diplomatic_initiative(
+            self.state, second)["initiative"]
+        ai_participation.decide_ai_diplomatic_initiative(
+            self.state, a["id"], "decline")
+        self.assertEqual(
+            self.state["ai_diplomatic_initiatives"][1]["status"], "pending")
+
+
 if __name__ == "__main__":
     unittest.main()
