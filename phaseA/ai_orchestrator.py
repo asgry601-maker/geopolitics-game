@@ -181,6 +181,49 @@ def _schedule_proactive_diplomacy(state, engine, day):
     return {"queued": len(queued), "countries": queued, "pending": remaining}
 
 
+
+def _schedule_pending_meeting_reviews(state, engine):
+    """Queue one isolated AI review for each undecided AI meeting participant."""
+    if not state.get("live_ai_active"):
+        return {"queued": 0, "meetings": [], "reason": "live_ai_inactive"}
+    config = ai_provider_adapters.provider_configuration("deepseek")
+    if not config or not config.get("configured"):
+        return {"queued": 0, "meetings": [], "reason": "provider_unconfigured"}
+    player = state.get("player")
+    queued = []
+    for session in state.get("conversation_sessions", []):
+        if not isinstance(session, dict) or session.get("meeting_status") != "pending_ai_acceptance":
+            continue
+        meeting_id = session.get("id")
+        participants = session.get("participants") or []
+        decisions = session.get("meeting_party_decisions") or {}
+        for country in participants:
+            if country == player or country in decisions:
+                continue
+            try:
+                task = ai_participation.build_meeting_review_task(state, session, country)
+                active = ai_manager.find_active_workflow("deepseek", "diplomacy", task)
+                if active is not None:
+                    continue
+                import json
+                ok, result = ai_response_gateway.create_internal_request(
+                    "deepseek", "diplomacy", state, engine,
+                    task_input=json.dumps(task, ensure_ascii=False, separators=(",", ":")),
+                    timeout_seconds=180)
+                if ok:
+                    queued.append({"meeting_id": meeting_id, "country": country,
+                                   "request_id": result.get("request_id")})
+                else:
+                    ai_manager.record_event(
+                        "ai_meeting_review_rejected", provider="deepseek",
+                        detail=str(meeting_id)[:50] + ":" + str(country)[:50])
+            except (ValueError, TypeError, KeyError):
+                ai_manager.record_event(
+                    "ai_meeting_review_skipped", provider="deepseek",
+                    detail=str(meeting_id)[:50] + ":" + str(country)[:50])
+    return {"queued": len(queued), "meetings": queued}
+
+
 def run_once(state_loader, engine):
     """Run one scheduling pass; safe to call repeatedly and from tests."""
     try:
@@ -217,7 +260,7 @@ def run_once(state_loader, engine):
             public_events = {"queued": 0, "rejected": 0, "items": [],
                              "error": "dispatch_failed"}
 
-    proactive = {"queued": 0, "countries": []}
+    meeting_reviews = _schedule_pending_meeting_reviews(state, engine)\n\n    proactive = {"queued": 0, "countries": []}
     try:
         proactive = _schedule_proactive_diplomacy(state, engine, day)
     except Exception:
@@ -232,7 +275,7 @@ def run_once(state_loader, engine):
             "queued": int(public_events.get("queued", 0)),
             "rejected": int(public_events.get("rejected", 0)),
         },
-        "proactive_diplomacy": proactive,
+        "proactive_diplomacy": proactive,\n        "meeting_reviews": meeting_reviews,
     }
 
 
