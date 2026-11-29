@@ -52,6 +52,61 @@ class WorkflowLifecycleTests(unittest.TestCase):
         message = {"priority": 30, "created_at": 100.0}
         self.assertEqual(ai_manager._message_priority_score(message, 100.0), 30.0)
         self.assertEqual(ai_manager._message_priority_score(message, 10000.0), 50.0)
+    def test_global_capacity_rejects_without_evicting_active_requests(self):
+        old_limit = ai_manager._REQUEST_LIMIT
+        ai_manager._REQUEST_LIMIT = 2
+        try:
+            first = self.create_request()
+            second = self.create_request()
+            rejected = ai_manager.create_workflow_request(
+                "game_engine", "game_runtime", "deepseek", "news_chat",
+                {"scope": "game_only"})
+            self.assertEqual(rejected, (False, "queue_full"))
+            self.assertIn(first["request_id"], ai_manager._REQUESTS)
+            self.assertIn(second["request_id"], ai_manager._REQUESTS)
+            self.assertEqual(len(ai_manager._MESSAGES), 2)
+        finally:
+            ai_manager._REQUEST_LIMIT = old_limit
+
+    def test_provider_pending_capacity_is_isolated(self):
+        old_limit = ai_manager._PROVIDER_PENDING_LIMIT
+        ai_manager._PROVIDER_PENDING_LIMIT = 1
+        try:
+            self.create_request()
+            rejected = ai_manager.create_workflow_request(
+                "game_engine", "game_runtime", "deepseek", "news_chat",
+                {"scope": "game_only"})
+            self.assertEqual(rejected, (False, "provider_capacity_reached"))
+            other = ai_manager.create_workflow_request(
+                "game_engine", "game_runtime", "openai", "quality_monitor",
+                {"scope": "game_only"})
+            self.assertTrue(other[0])
+            self.assertEqual(len(ai_manager._MESSAGES), 2)
+        finally:
+            ai_manager._PROVIDER_PENDING_LIMIT = old_limit
+
+    def test_capacity_is_released_after_completion(self):
+        old_limit = ai_manager._REQUEST_LIMIT
+        ai_manager._REQUEST_LIMIT = 1
+        try:
+            request = self.create_request()
+            accepted = ai_manager.submit_workflow_response(
+                "deepseek", "player_chat", request["correlation_id"],
+                {"reply": "ok"})
+            self.assertTrue(accepted[0])
+            next_request = self.create_request()
+            self.assertEqual(next_request["status"], "queued")
+        finally:
+            ai_manager._REQUEST_LIMIT = old_limit
+
+    def test_capacity_snapshot_reports_safe_usage(self):
+        self.create_request()
+        snapshot = ai_manager.workflow_snapshot(limit=5)
+        self.assertEqual(snapshot["capacity"]["active"], 1)
+        self.assertEqual(snapshot["capacity"]["global_limit"], ai_manager._REQUEST_LIMIT)
+        self.assertEqual(snapshot["capacity"]["providers"]["deepseek"]["queued"], 1)
+        self.assertNotIn("content", snapshot["capacity"])
+
     def test_processing_claim_is_single_transition(self):
         request = self.create_request()
         first = ai_manager.mark_workflow_processing(
