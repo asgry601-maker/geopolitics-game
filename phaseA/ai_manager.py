@@ -736,6 +736,14 @@ def _expire_requests_locked(now):
     return len(expired) + len(newly_expired) + len(recovered) + len(failed_stalled)
 
 
+def _copy_workflow_request(request):
+    """Return a defensive request copy, including nested attempt metadata."""
+    copied = dict(request)
+    copied["attempt_history"] = [
+        dict(attempt) for attempt in request.get("attempt_history", [])
+    ]
+    return copied
+
 def create_workflow_request(sender, sender_role, recipient, recipient_role,
                             request_payload, timeout_seconds=180,
                             task_metadata=None):
@@ -845,7 +853,7 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         _MESSAGES.append(message)
     _record_event("ai_request_queued", sender,
                   "%s -> %s" % (sender_role, recipient_role))
-    return True, dict(request)
+    return True, _copy_workflow_request(request)
 
 
 def mark_workflow_processing(provider, request_id):
@@ -981,7 +989,7 @@ def get_workflow_request(request_id):
     with _LOCK:
         _expire_requests_locked(now)
         request = _REQUESTS.get(str(request_id))
-        return dict(request) if request is not None else None
+        return _copy_workflow_request(request) if request is not None else None
 
 
 def workflow_snapshot(limit=50):
