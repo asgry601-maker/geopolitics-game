@@ -298,6 +298,29 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, proposal["id"], "Japan", "accept", "Yes.",
                 requesting_country="Brazil")
 
+    def test_ai_review_exact_replay_is_idempotent(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        first = ai_participation.record_ai_review_decision(
+            self.state, proposal["id"], "Japan", "accept",
+            "Japan supports a diplomatic discussion.",
+            requesting_country="Iran")
+        replay = ai_participation.record_ai_review_decision(
+            self.state, proposal["id"], "Japan", "accept",
+            "Japan supports a diplomatic discussion.",
+            requesting_country="Iran")
+        self.assertFalse(first.get("duplicate", False))
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(replay["proposal"]["status"], "accepted")
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_review_decision(
+                self.state, proposal["id"], "Japan", "decline",
+                "A conflicting late response.", requesting_country="Iran")
+        self.assertEqual(proposal["status"], "accepted")
+        self.assertEqual(proposal["decision_summary"],
+                         "Japan supports a diplomatic discussion.")
+
+
     def test_ai_review_rejects_player_as_reviewer(self):
         proposal = ai_participation.create_invitation(
             self.state, "France", "Iran", origin="ai")["proposal"]
