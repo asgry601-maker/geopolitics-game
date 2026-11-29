@@ -2449,78 +2449,127 @@ def submit_agreement_proposal(s, kind, parties, pact_type="non_aggression",
             "note": "پیشنهاد ذخیره شد؛ عضویت و اثر توافق تا پذیرش همه طرف‌ها غیرفعال است."}
 
 
-def decide_agreement_proposal(s, proposal_id, decision):
-    """بازیکن فقط می‌تواند دعوت/پیشنهاد دریافتی را بپذیرد یا رد کند."""
+def _apply_agreement_party_decision(s, proposal, actor, decision, source="player", summary=""):
+    """Apply one explicit party decision; activate only after unanimous acceptance."""
     if decision not in ("accept", "reject"):
         raise ValueError("تصمیم نامعتبر است.")
-    proposal = None
-    for item in s.get("agreement_proposals") or []:
-        if isinstance(item, dict) and item.get("id") == proposal_id:
-            proposal = item
-            break
+    parties = proposal.get("parties") or []
+    if actor not in parties:
+        raise ValueError("کشور تصمیم‌گیرنده عضو این توافق نیست.")
+    if actor == proposal.get("initiator"):
+        raise ValueError("کشور پیشنهاددهنده از قبل ثبت شده است.")
+    accepted = proposal.setdefault("accepted_by", [])
+    rejected = proposal.setdefault("rejected_by", [])
+    if actor in accepted or actor in rejected:
+        if (proposal.get("last_decision_by") == actor
+                and proposal.get("last_decision_source") == source
+                and proposal.get("last_decision") == decision
+                and proposal.get("last_decision_summary", "") == summary):
+            return {"ok": True, "duplicate": True, "proposal": proposal}
+        raise ValueError("این کشور قبلاً تصمیم گرفته است.")
+    today = s.get("game_date", "")
+    if decision == "reject":
+        rejected.append(actor)
+        proposal["status"] = "rejected"
+        action = "proposal_rejected"
+    else:
+        accepted.append(actor)
+        if set(accepted) == set(parties):
+            proposal["status"] = "accepted"
+            seq = int(s.get("agreement_sequence", 0)) + 1
+            s["agreement_sequence"] = seq
+            if proposal.get("kind") == "pact":
+                record = {
+                    "id": "PACT-%06d" % seq,
+                    "type": proposal.get("pact_type", "non_aggression"),
+                    "name": proposal.get("name") or AGREEMENT_PACT_TYPES.get(proposal.get("pact_type"), ""),
+                    "members": list(parties), "status": "active",
+                    "created_date": today, "updated_date": today,
+                    "terms": proposal.get("terms") or {}, "legacy": False,
+                    "proposal_id": proposal.get("id"),
+                    "conversation_id": proposal.get("conversation_id")
+                }
+                s.setdefault("pact_records", []).append(record)
+                if s.get("player") in parties:
+                    for other in parties:
+                        if other != s.get("player") and other not in s.setdefault("pacts", []):
+                            s["pacts"].append(other)
+            else:
+                record = {
+                    "id": "ALLY-%06d" % seq,
+                    "name": proposal.get("name") or "اتحاد جدید",
+                    "type": "military", "members": list(parties),
+                    "status": "active", "created_date": today,
+                    "updated_date": today, "terms": proposal.get("terms") or {},
+                    "legacy": False, "proposal_id": proposal.get("id"),
+                    "conversation_id": proposal.get("conversation_id")
+                }
+                s.setdefault("alliance_records", []).append(record)
+                if s.get("player") in parties:
+                    for other in parties:
+                        if other != s.get("player") and other not in s.setdefault("allies", []):
+                            s["allies"].append(other)
+        action = "proposal_accepted"
+    proposal["last_decision_by"] = actor
+    proposal["last_decision_source"] = source
+    proposal["last_decision"] = decision
+    proposal["last_decision_summary"] = summary[:500]
+    proposal["updated_date"] = today
+    linked = get_conversation_session(s, proposal.get("conversation_id")) if proposal.get("conversation_id") else None
+    if linked:
+        linked["agreement_proposal_id"] = proposal.get("id")
+        linked["agreement_status"] = proposal.get("status")
+        linked["updated_date"] = today
+    s.setdefault("agreement_history", []).append({
+        "date": today, "action": action, "proposal_id": proposal.get("id"),
+        "actor": actor, "decision_source": source, "status": proposal.get("status"),
+        "conversation_id": proposal.get("conversation_id")
+    })
+    s["agreement_history"] = s["agreement_history"][-500:]
+    return {"ok": True, "proposal": proposal,
+            "note": "تصمیم مستقل ثبت شد؛ توافق فقط پس از پذیرش همه طرف‌ها فعال می‌شود."}
+
+
+def record_ai_agreement_decision(s, proposal_id, reviewer_country, decision,
+                                 summary="", requesting_country=None):
+    """Record one validated AI party decision; no other country's consent is inferred."""
+    if not isinstance(summary, str):
+        raise ValueError("خلاصه پاسخ هوش مصنوعی نامعتبر است.")
+    proposal = next((item for item in s.get("agreement_proposals", [])
+                     if isinstance(item, dict) and item.get("id") == proposal_id), None)
+    if proposal is None:
+        raise ValueError("پیشنهاد توافق پیدا نشد.")
+    if reviewer_country == s.get("player"):
+        raise ValueError("کشور بازیکن نمی‌تواند پاسخ هوش مصنوعی ثبت کند.")
+    if reviewer_country not in (proposal.get("parties") or []):
+        raise ValueError("کشور بررسی‌کننده عضو پیشنهاد نیست.")
+    if requesting_country is not None and requesting_country != proposal.get("initiator"):
+        raise ValueError("کشور پیشنهاددهنده با درخواست بررسی یکسان نیست.")
+    clean_summary = summary.strip()[:500]
+    if proposal.get("status") != "pending":
+        if (proposal.get("last_decision_by") == reviewer_country
+                and proposal.get("last_decision_source") == "ai_recommendation"
+                and proposal.get("last_decision") == decision
+                and proposal.get("last_decision_summary", "") == clean_summary):
+            return {"ok": True, "duplicate": True, "proposal": proposal}
+        raise ValueError("پیشنهاد دیگر در انتظار پاسخ نیست.")
+    return _apply_agreement_party_decision(
+        s, proposal, reviewer_country, decision,
+        source="ai_recommendation", summary=clean_summary)
+
+
+def decide_agreement_proposal(s, proposal_id, decision):
+    """بازیکن فقط می‌تواند درباره پیشنهاد دریافتی خودش تصمیم بگیرد."""
+    if decision not in ("accept", "reject"):
+        raise ValueError("تصمیم نامعتبر است.")
+    proposal = next((item for item in s.get("agreement_proposals", [])
+                     if isinstance(item, dict) and item.get("id") == proposal_id), None)
     if proposal is None or proposal.get("status") != "pending":
         raise ValueError("پیشنهاد فعال و در انتظار پاسخ پیدا نشد.")
     player = s.get("player")
     if proposal.get("initiator") == player or player not in (proposal.get("parties") or []):
         raise ValueError("این پیشنهاد، دعوت دریافتی از کشور دیگر نیست.")
-    today = s.get("game_date", "")
-    if decision == "reject":
-        proposal["status"] = "rejected"
-        proposal.setdefault("rejected_by", []).append(player)
-        action = "proposal_rejected"
-    else:
-        accepted = proposal.setdefault("accepted_by", [])
-        if player not in accepted:
-            accepted.append(player)
-        if set(accepted) == set(proposal.get("parties") or []):
-            proposal["status"] = "accepted"
-            if proposal.get("kind") == "pact":
-                seq = int(s.get("agreement_sequence", 0)) + 1
-                s["agreement_sequence"] = seq
-                record = {
-                    "id": "PACT-%06d" % seq, "type": proposal.get("pact_type", "non_aggression"),
-                    "name": proposal.get("name") or AGREEMENT_PACT_TYPES.get(proposal.get("pact_type"), ""),
-                    "members": list(proposal.get("parties") or []), "status": "active",
-                    "created_date": today, "updated_date": today, "terms": proposal.get("terms") or {},
-                    "legacy": False, "proposal_id": proposal_id,
-                    "conversation_id": proposal.get("conversation_id")
-                }
-                s.setdefault("pact_records", []).append(record)
-                if player == s.get("player"):
-                    for other in record["members"]:
-                        if other != player and other not in s.setdefault("pacts", []):
-                            s["pacts"].append(other)
-            else:
-                seq = int(s.get("agreement_sequence", 0)) + 1
-                s["agreement_sequence"] = seq
-                record = {
-                    "id": "ALLY-%06d" % seq, "name": proposal.get("name") or "اتحاد جدید",
-                    "type": "military", "members": list(proposal.get("parties") or []),
-                    "status": "active", "created_date": today, "updated_date": today,
-                    "terms": proposal.get("terms") or {}, "legacy": False,
-                    "proposal_id": proposal_id,
-                    "conversation_id": proposal.get("conversation_id")
-                }
-                s.setdefault("alliance_records", []).append(record)
-                if player == s.get("player"):
-                    for other in record["members"]:
-                        if other != player and other not in s.setdefault("allies", []):
-                            s["allies"].append(other)
-        action = "proposal_accepted"
-    proposal["updated_date"] = today
-    linked_session = get_conversation_session(s, proposal.get("conversation_id")) if proposal.get("conversation_id") else None
-    if linked_session:
-        linked_session["agreement_proposal_id"] = proposal_id
-        linked_session["agreement_status"] = proposal.get("status")
-        linked_session["updated_date"] = today
-    s.setdefault("agreement_history", []).append({
-        "date": today, "action": action, "proposal_id": proposal_id, "actor": player,
-        "status": proposal.get("status"), "conversation_id": proposal.get("conversation_id")
-    })
-    s["agreement_history"] = s["agreement_history"][-500:]
-    return {"ok": True, "proposal": proposal,
-            "note": "تصمیم ثبت شد؛ هیچ پاسخ یا پذیرشی از طرف کشورهای دیگر جعل نشده است."}
-
+    return _apply_agreement_party_decision(s, proposal, player, decision)
 
 def cancel_pact_record(s, pact_id):
     for record in s.get("pact_records") or []:
