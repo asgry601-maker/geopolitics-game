@@ -198,6 +198,57 @@ def create_ai_invitations_from_diplomacy(state, payload):
     )
 
 
+def build_independent_review_task(state, proposal):
+    """Build one country-specific, non-operational AI review task.
+
+    The caller must enqueue a separate workflow for every invitation. No
+    response or decision is shared between countries.
+    """
+    if not isinstance(state, dict) or not isinstance(proposal, dict):
+        raise ValueError("invalid_review_input")
+    if proposal.get("status") != "pending":
+        raise ValueError("invitation_not_pending")
+    reviewer = proposal.get("recipient")
+    requester = proposal.get("initiator")
+    if not _country_exists(state, reviewer) or not _country_exists(state, requester):
+        raise ValueError("unknown_review_country")
+    if reviewer == state.get("player"):
+        raise ValueError("player_country_is_not_ai_reviewer")
+    country = state.get("world", {}).get(reviewer)
+    if not isinstance(country, dict):
+        raise ValueError("review_country_data_unavailable")
+    return {
+        "task": "independent_diplomatic_review",
+        "invitation_id": str(proposal.get("id", ""))[:40],
+        "reviewing_country": reviewer,
+        "requesting_country": requester,
+        "player_country": str(state.get("player", ""))[:80],
+        "reviewing_country_context": {
+            "region": str(country.get("region") or "")[:80],
+            "economy": _safe_number(country.get("eco")),
+            "stability": _safe_number(country.get("stab")),
+        },
+        "game_date": _date(state),
+        "decision_options": ["accept", "decline", "pending"],
+        "instruction": (
+            "Assess only this country's political position independently. "
+            "Do not infer consent from alliances or other countries' decisions. "
+            "Return a non-binding recommendation; do not change game state. "
+            "No operational or military execution details."
+        ),
+    }
+
+
+def _safe_number(value):
+    try:
+        number = float(value)
+        if number != number or number in (float("inf"), float("-inf")):
+            return 0.0
+        return round(max(-1000000000.0, min(1000000000.0, number)), 2)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+
+
 def create_ai_invitation_from_diplomacy(state, payload):
     """Backward-compatible singular wrapper; rejects multi-country results."""
     result = create_ai_invitations_from_diplomacy(state, payload)
