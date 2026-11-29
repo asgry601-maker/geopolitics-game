@@ -222,6 +222,31 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertEqual(session["agreement_proposal_id"], "AGR-000041")
         self.assertFalse(session["chat_enabled"])
 
+    def test_meeting_records_each_party_acceptance_and_response_date(self):
+        session = {
+            "id": "CONV-000043", "participants": ["Iran", "France", "Japan"],
+            "meeting_status": "pending_ai_acceptance", "meeting_date": "2026-12-05",
+            "meeting_accepted_by": ["Iran"],
+            "meeting_party_decisions": {
+                "Iran": {"decision": "accept", "date": "2026-11-29", "source": "player"}
+            },
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29", "live_ai_active": True,
+            "conversation_sessions": [session], "calendar_events": [],
+        }
+        first = geopolitics.decide_conversation_meeting(
+            state, session["id"], "accept", actor_country="France")
+        self.assertFalse(first.get("confirmed", False))
+        self.assertEqual(session["meeting_party_decisions"]["France"]["decision"], "accept")
+        self.assertEqual(session["meeting_party_decisions"]["France"]["date"], "2026-11-29")
+        state["game_date"] = "2026-11-30"
+        geopolitics.decide_conversation_meeting(
+            state, session["id"], "reject", actor_country="Japan")
+        self.assertEqual(session["meeting_status"], "rejected")
+        self.assertEqual(session["meeting_party_decisions"]["Japan"]["decision"], "reject")
+        self.assertEqual(session["meeting_party_decisions"]["Japan"]["date"], "2026-11-30")
+
     def test_reschedule_rejects_past_or_current_date(self):
         session = {"id": "CONV-000042", "meeting_status": "confirmed"}
         state = {"player": "Iran", "game_date": "2026-11-29",
