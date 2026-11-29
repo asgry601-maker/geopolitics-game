@@ -138,6 +138,54 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertEqual(session["meeting_status"], "confirmed")
         self.assertEqual(proposal["status"], "accepted")
 
+    def test_agreement_status_is_mirrored_to_existing_calendar_event(self):
+        session = {
+            "id": "CONV-000030", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "calendar_event_id": "CAL-000030",
+        }
+        event = {
+            "id": "CAL-000030", "linked_session_id": session["id"],
+            "due_date": "2026-12-01", "status": "scheduled",
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "world": {"Iran": {}, "France": {}},
+            "conversation_sessions": [session], "calendar_events": [event],
+            "agreement_sequence": 30, "agreement_proposals": [],
+            "agreement_history": [], "pact_records": [], "alliance_records": [],
+            "pacts": [], "allies": [],
+        }
+        created = geopolitics.submit_agreement_proposal(
+            state, "pact", ["Iran", "France"], conversation_id=session["id"])
+        proposal = created["proposal"]
+        self.assertEqual(event["agreement_proposal_id"], proposal["id"])
+        self.assertEqual(event["agreement_status"], "pending")
+        geopolitics.record_ai_agreement_decision(
+            state, proposal["id"], "France", "accept")
+        self.assertEqual(event["agreement_status"], "accepted")
+        self.assertEqual(session["agreement_status"], "accepted")
+        self.assertEqual(event["status"], "scheduled")
+
+    def test_calendar_event_created_after_proposal_inherits_agreement_link(self):
+        session = {
+            "id": "CONV-000031", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "meeting_date": "2026-12-01",
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "world": {"Iran": {}, "France": {}},
+            "conversation_sessions": [session], "calendar_events": [],
+            "calendar_sequence": 0, "agreement_sequence": 31,
+            "agreement_proposals": [], "agreement_history": [],
+        }
+        created = geopolitics.submit_agreement_proposal(
+            state, "pact", ["Iran", "France"], conversation_id=session["id"])
+        event = geopolitics.register_calendar_item(
+            state, "Negotiation", "2026-12-01", category="meeting",
+            linked_session_id=session["id"], participants=session["participants"])
+        self.assertEqual(event["agreement_proposal_id"], created["proposal"]["id"])
+        self.assertEqual(event["agreement_status"], "pending")
+
     def _multilateral_agreement_state(self):
         proposal = {
             "id": "AGR-000020", "kind": "pact", "pact_type": "trade",
