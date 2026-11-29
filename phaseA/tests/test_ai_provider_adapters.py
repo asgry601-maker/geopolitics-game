@@ -222,7 +222,7 @@ class ProviderAdapterTests(unittest.TestCase):
             self.assertIn("provider_connection_test",
                           body["messages"][1]["content"])
             return {"choices": [{"message": {
-                "content": "{\\"ok\\":true,\\"message\\":\\"connected\\"}"
+                "content": "{\"ok\":true,\"message\":\"connected\"}"
             }}]}
 
         result = ai_provider_adapters.test_provider_connection(
