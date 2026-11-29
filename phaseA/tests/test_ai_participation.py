@@ -70,7 +70,24 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         snapshot = ai_participation.public_snapshot(self.state)
         self.assertEqual(snapshot[0]["id"], proposal["id"])
         self.assertNotIn("display_scope", snapshot[0])
+        self.assertEqual(snapshot[0]["decision_by"], "")
+        self.assertEqual(snapshot[0]["decision_summary"], "")
         self.assertEqual(self.state, before)
+
+    def test_public_snapshot_exposes_safe_ai_decision_metadata(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        ai_participation.record_ai_review_decision(
+            self.state, proposal["id"], "Japan", "accept",
+            "Japan supports a diplomatic discussion.",
+            requesting_country="Iran")
+        snapshot = ai_participation.public_snapshot(self.state)[0]
+        self.assertEqual(snapshot["status"], "accepted")
+        self.assertEqual(snapshot["decision_by"], "Japan")
+        self.assertEqual(snapshot["decision_source"], "ai_recommendation")
+        self.assertEqual(snapshot["decision_summary"],
+                         "Japan supports a diplomatic discussion.")
+        self.assertEqual(snapshot["decision_date"], "2026-11-29")
 
     def test_multiple_countries_can_have_separate_invitations(self):
         first = ai_participation.create_invitation(
@@ -316,8 +333,10 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             ai_participation.record_ai_review_decision(
                 self.state, proposal["id"], "Japan", "decline",
                 "A conflicting late response.", requesting_country="Iran")
-        self.assertEqual(proposal["status"], "accepted")
-        self.assertEqual(proposal["decision_summary"],
+        stored = next(item for item in self.state["conflict_participation_proposals"]
+                      if item["id"] == proposal["id"])
+        self.assertEqual(stored["status"], "accepted")
+        self.assertEqual(stored["decision_summary"],
                          "Japan supports a diplomatic discussion.")
 
 
