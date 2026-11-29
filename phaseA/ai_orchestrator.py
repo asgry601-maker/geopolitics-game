@@ -105,9 +105,11 @@ def _schedule_proactive_diplomacy(state, engine, day):
     now = time.time()
     with _LOCK:
         if _PROACTIVE_DAY != day:
-            if _PROACTIVE_CURSOR >= len(countries):
-                _PROACTIVE_CURSOR = 0
-            start_index = _PROACTIVE_CURSOR
+            # Derive the daily rotation from the game date rather than
+            # process memory. After a server restart on the same in-game day,
+            # the exact same batch is reconstructed and unfinished countries
+            # remain eligible for retry.
+            start_index = sum(ord(char) for char in day) % len(countries)
             selected = countries[start_index:start_index + _PROACTIVE_PER_DAY]
             if len(selected) < _PROACTIVE_PER_DAY:
                 selected += countries[:_PROACTIVE_PER_DAY - len(selected)]
