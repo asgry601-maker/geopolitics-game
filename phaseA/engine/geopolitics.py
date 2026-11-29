@@ -1457,14 +1457,24 @@ def _refresh_calendar(s):
     for event in s.get("calendar_events") or []:
         if not isinstance(event, dict) or event.get("status") == "cancelled":
             continue
+        linked = get_conversation_session(s, event.get("linked_session_id")) if event.get("linked_session_id") else None
+        # نشست فقط پس از تأیید همه طرف‌ها می‌تواند موعد فعال تقویم داشته باشد.
+        if linked and linked.get("meeting_status") not in ("confirmed", "due"):
+            event["status"] = "cancelled"
+            event["days_remaining"] = None
+            linked["chat_enabled"] = False
+            linked["live_ai_status"] = "locked_until_phase_f"
+            continue
         try:
             due = _calendar_parse_date(event.get("due_date"))
         except ValueError:
             event["status"] = "invalid"
+            if linked:
+                linked["chat_enabled"] = False
+                linked["live_ai_status"] = "locked_until_phase_f"
             continue
         event["status"] = "due" if due <= current else "scheduled"
         event["days_remaining"] = max(0, (due - current).days)
-        linked = get_conversation_session(s, event.get("linked_session_id")) if event.get("linked_session_id") else None
         if linked:
             linked["meeting_status"] = "due" if due <= current else "confirmed"
             linked["chat_enabled"] = bool(s.get("live_ai_active") and due <= current)
