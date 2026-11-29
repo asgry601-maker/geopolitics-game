@@ -202,6 +202,9 @@ def _schedule_pending_meeting_reviews(state, engine):
                 continue
             try:
                 task = ai_participation.build_meeting_review_task(state, session, country)
+                if ai_response_gateway.has_pending_meeting_review_response(
+                        meeting_id, country):
+                    continue
                 active = ai_manager.find_active_workflow("deepseek", "diplomacy", task)
                 if active is not None:
                     continue
