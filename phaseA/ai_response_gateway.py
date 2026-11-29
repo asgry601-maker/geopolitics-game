@@ -34,7 +34,14 @@ _CONSUMER_BY_ROLE = {
 
 def create_player_request(recipient, recipient_role, player_message,
                           game_context, timeout_seconds=180):
-    """Gate a player's live-chat message before it enters the AI workflow."""
+    """Gate a player's live-chat message before it enters the AI workflow.
+
+    This public player-chat path is deliberately bound to DeepSeek's dedicated
+    player_chat role; other provider roles are reached only through internal
+    workflow creation by their owning subsystem.
+    """
+    if str(recipient) != "deepseek" or str(recipient_role) != "player_chat":
+        return False, "player_chat_role_required"
     allowed, reason = ai_scope_guard.check_player_message(
         player_message, game_context)
     if not allowed:
