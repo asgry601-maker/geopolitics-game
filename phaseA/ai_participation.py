@@ -786,7 +786,7 @@ def set_chat_pending_request(state, conversation_id, request_id):
                         or source.get("response_allowed") is not True
                         or source.get("message_type") not in _INBOX_CHAT_TYPES):
                     raise ValueError("inbox_request_not_available")
-            else:
+            elif item.get("conversation_type") == "initiative":
                 initiative = next((
                     offer for offer in state.get("ai_diplomatic_initiatives", [])
                     if isinstance(offer, dict)
@@ -796,6 +796,8 @@ def set_chat_pending_request(state, conversation_id, request_id):
                         or initiative.get("initiator") != item.get("ai_country")
                         or initiative.get("recipient") != item.get("player_country")):
                     raise ValueError("initiative_not_pending")
+            else:
+                raise ValueError("invalid_conversation_type")
             item["pending_request_id"] = request_id.strip()
             item["last_error"] = None
             return copy.deepcopy(item)
@@ -834,7 +836,7 @@ def record_ai_chat_reply(state, conversation_id, request_id, reply):
                         or source.get("response_allowed") is not True
                         or source.get("message_type") not in _INBOX_CHAT_TYPES):
                     raise ValueError("inbox_request_not_available")
-            else:
+            elif conversation_type == "initiative":
                 source = next((offer for offer in state.get("ai_diplomatic_initiatives", [])
                                if isinstance(offer, dict)
                                and offer.get("id") == item.get("initiative_id")), None)
@@ -842,6 +844,8 @@ def record_ai_chat_reply(state, conversation_id, request_id, reply):
                         or source.get("initiator") != item.get("ai_country")
                         or source.get("recipient") != state.get("player")):
                     raise ValueError("initiative_not_pending")
+            else:
+                raise ValueError("invalid_conversation_type")
             item.setdefault("messages", []).append({
                 "id": uuid.uuid4().hex[:12], "sender": "ai",
                 "country": item.get("ai_country"), "text": reply.strip(),
