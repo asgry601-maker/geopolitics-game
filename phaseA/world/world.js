@@ -3433,15 +3433,57 @@ function advanceGameTime(minutes) {
 
 function endDay() { advanceGameTime(1440); }
 
+
+function bindParticipationInboxButtons(list) {
+  var buttons=list.querySelectorAll(".cpiDecision");
+  for (var i=0;i<buttons.length;i++) buttons[i].onclick=function() {
+    var btn=this, proposalId=btn.getAttribute("data-cpi-id");
+    var decision=btn.getAttribute("data-cpi-decision");
+    btn.disabled=true;
+    postJSON("api/conflict-participation/decision",
+      {proposal_id:proposalId,decision:decision},
+      function(res) {
+        if (!res || !res.ok) {
+          btn.disabled=false;
+          flash((res&&res.error)||"پاسخ دیپلماتیک ثبت نشد.");
+          return;
+        }
+        loadState(function() {
+          setInboxOpen(true);
+          flash(decision==="accept"?"موضع سیاسی شما ثبت شد.":"درخواست دیپلماتیک رد شد.");
+        });
+      },
+      function(code,response) {
+        btn.disabled=false;
+        flash(netErrMsg(code,response)+" — پاسخ ثبت نشد.");
+      });
+  };
+}
+
 /* صندوق پیام‌ها؛ محتوای واقعی AI زنده فقط در فاز F وارد این فهرست می‌شود. */
 function renderInbox() {
   var list = el("inboxList"), count = el("inboxUnreadCount");
-  var messages = (ST && ST.inbox_messages) || [], unread = 0, html = "";
+  var messages = (ST && ST.inbox_messages) || [], unread = 0, html = "", participationHtml = "";
   for (var i=0;i<messages.length;i++) if (messages[i] && messages[i].status === "unread") unread++;
   if (count) { count.textContent = unread ? String(unread) : ""; count.style.display = unread ? "inline-block" : "none"; }
   if (!list) return;
+  var proposals = (ST && ST.conflict_participation_proposals) || [];
+  for (var pi=proposals.length-1;pi>=0;pi--) {
+    var cp=proposals[pi] || {}, incoming=cp.recipient===ST.player, outgoing=cp.initiator===ST.player;
+    if (!incoming && !outgoing) continue;
+    var cpStatus=cp.status==="pending"?"در انتظار پاسخ":(cp.status==="accepted"?"پذیرفته‌شده":"ردشده");
+    participationHtml += '<div class="inboxCard"><div class="inboxCardHead"><b>'+dashEsc(incoming?cp.initiator:cp.recipient)+'</b><span>'+cpStatus+'</span></div>';
+    participationHtml += '<div class="inboxCardTitle">درخواست دیپلماتیک درباره مشارکت در وضعیت درگیری</div>';
+    participationHtml += '<div class="inboxFutureNote">این مورد فقط ثبت موضع سیاسی است؛ پذیرش آن هیچ تغییر خودکاری در وضعیت جنگ یا سامانه‌های بازی ایجاد نمی‌کند.</div>';
+    if (incoming && cp.status==="pending") {
+      participationHtml += '<button type="button" class="cpiDecision" data-cpi-id="'+dashEsc(cp.id)+'" data-cpi-decision="accept">پذیرش درخواست</button> ';
+      participationHtml += '<button type="button" class="cpiDecision" data-cpi-id="'+dashEsc(cp.id)+'" data-cpi-decision="decline">رد درخواست</button>';
+    }
+    participationHtml += '</div>';
+  }
   if (!messages.length) {
-    list.innerHTML = '<div class="inboxEmpty">📭 هنوز پیام یا درخواستی از کشورهای تحت کنترل هوش مصنوعی زنده دریافت نشده است.<br>پس از فعال‌شدن هوش مصنوعی زنده در فاز F، درخواست‌ها، پیشنهاد پیمان‌ها و پیام‌های گفت‌وگو در این قسمت نمایش داده می‌شوند.</div>';
+    list.innerHTML = participationHtml + '<div class="inboxEmpty">📭 هنوز پیام دیگری دریافت نشده است.</div>';
+    bindParticipationInboxButtons(list);
     return;
   }
   for (var j=messages.length-1;j>=0;j--) {
@@ -3457,7 +3499,8 @@ function renderInbox() {
     } else if (m.response_allowed || m.conversation_id) html += '<label>تاریخ پیشنهادی پاسخ <input type="date" class="inboxMeetingDate" data-message-date="'+safeId+'" min="'+dashEsc(calendarNextDate())+'" value="'+dashEsc(linkedSessionDate||calendarNextDate())+'"></label><button type="button" class="inboxReplyBtn" data-message-id="' + safeId + '">پیشنهاد نشست و رفتن به تریبون</button><div class="inboxFutureNote">تاریخ ابتدا به طرف مقابل پیشنهاد می‌شود؛ تا پذیرش آن، نشست در تقویم قطعی و قابل گفت‌وگو نیست.</div>';
     html += '</div></div>';
   }
-  list.innerHTML = html;
+  list.innerHTML = participationHtml + html;
+  bindParticipationInboxButtons(list);
   var buttons=list.querySelectorAll(".inboxShowBtn");
   for (var k=0;k<buttons.length;k++) buttons[k].onclick=function(){
     var mid=this.getAttribute("data-message-id"), body=el("inboxBody_"+mid);
