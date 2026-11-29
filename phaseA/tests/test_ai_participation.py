@@ -734,6 +734,36 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             ai_participation.record_ai_chat_reply(
                 self.state, conversation["id"], "initiative-request", "Late reply.")
         self.assertEqual(self.state, before)
+ 
+    def test_unknown_conversation_type_cannot_queue_or_commit_ai_reply(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        stored = next(item for item in self.state["ai_diplomatic_conversations"]
+                      if item["id"] == conversation["id"])
+        stored["conversation_type"] = "unexpected_type"
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            ai_participation.set_chat_pending_request(
+                self.state, conversation["id"], "unknown-type-request")
+        self.assertEqual(self.state, before)
+
+        stored["conversation_type"] = "initiative"
+        ai_participation.add_player_chat_message(
+            self.state, conversation["id"], "Please clarify the proposal.")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "known-type-request")
+        stored["conversation_type"] = "unexpected_type"
+        before = copy.deepcopy(self.state)
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_chat_reply(
+                self.state, conversation["id"], "known-type-request", "Untrusted reply.")
+        self.assertEqual(self.state, before)
 
 
 if __name__ == "__main__":
