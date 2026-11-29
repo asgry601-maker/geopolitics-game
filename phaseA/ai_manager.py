@@ -530,6 +530,15 @@ def _expire_requests_locked(now):
                 and now > request.get("deadline", now + 1)):
             request["status"] = "expired"
             request["updated_at"] = now
+            # Retire the associated mailbox item too. A worker that already
+            # holds a copy may finish, but its response will fail the lifecycle
+            # status check and cannot be accepted after expiry.
+            message_id = request.get("mailbox_message_id")
+            for message in _MESSAGES:
+                if (message.get("id") == message_id
+                        and message.get("status") in ("pending", "received")):
+                    message["status"] = "rejected"
+                    break
             newly_expired.append(request_id)
     for request_id in expired:
         _REQUESTS.pop(request_id, None)
@@ -606,6 +615,7 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         "created_at": now,
         "updated_at": now,
         "deadline": now + timeout,
+        "timeout_seconds": timeout,
         "error": None,
         "response": None,
         "mailbox_message_id": message["id"],
@@ -719,7 +729,9 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
             mailbox_item["created_at"] = now
             request["retry_count"] = request.get("retry_count", 0) + 1
             request["status"] = "queued"
-            request["deadline"] = now + 180
+            # Keep the caller's original timeout policy across retries rather
+            # than silently replacing it with a hard-coded three minutes.
+            request["deadline"] = now + request.get("timeout_seconds", 180)
         else:
             request["status"] = "failed"
         request["error"] = str(error)[:160]
