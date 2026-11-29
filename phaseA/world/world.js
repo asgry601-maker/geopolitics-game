@@ -3013,6 +3013,10 @@ function dashSectionHtml(r, isPlayer, tab) {
         h += '<div class="muted small">نوع: '+dashEsc(typeLabels[session.negotiation_type] || session.negotiation_type || '—')+' · انتشار: '+dashEsc(visibilityLabels[session.visibility_mode] || session.visibility_mode || '—')+' · تاریخ پیشنهادی: '+dashEsc(session.meeting_date || '—')+'</div>';
         if(session.meeting_date && meetingLeft!==null) h += '<div class="muted small">'+(meetingLeft===0?'موعد فرا رسیده':'باقی‌مانده تا نشست: '+meetingLeft+' روز')+'</div>';
         if(waitingForAI) h += '<div class="muted small">پاسخ کشور مقابل پس از فعال‌سازی هوش مصنوعی زنده قابل ثبت خواهد بود.</div>';
+        if (session.agreement_proposal_id) {
+          var agreementStatusLabels = {pending:'پیشنهاد پیمان/اتحاد در انتظار پاسخ',accepted:'پیمان/اتحاد پذیرفته شده',rejected:'پیشنهاد پیمان/اتحاد رد شده',cancelled:'پیشنهاد پیمان/اتحاد لغو شده',completed:'توافق تکمیل شده'};
+          h += '<div class="muted small">وضعیت توافق مرتبط: '+dashEsc(agreementStatusLabels[session.agreement_status] || session.agreement_status || 'نامشخص')+' · شناسه: '+dashEsc(session.agreement_proposal_id)+'</div>';
+        }
         h += '<div class="muted small">وضعیت گفت‌وگو: قفل تا فعال‌سازی هوش مصنوعی زنده و رسیدن موعد نشست.</div></div>';
       }
     }
