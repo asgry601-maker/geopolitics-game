@@ -3436,6 +3436,28 @@ function endDay() { advanceGameTime(1440); }
 
 
 function bindParticipationInboxButtons(list) {
+  var starts=list.querySelectorAll(".cpiChatStart");
+  for(var s=0;s<starts.length;s++) starts[s].onclick=function(){
+    var btn=this;btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/chat",{action:"start_conflict_proposal",proposal_id:btn.getAttribute("data-cpi-id")},function(res){
+      if(!res||!res.ok){btn.disabled=false;flash((res&&res.error)||"گفت‌وگو آغاز نشد.");return;}
+      loadState(function(){setInboxOpen(true);});
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
+  };
+  var sends=list.querySelectorAll(".cpiChatSend");
+  for(var j=0;j<sends.length;j++) sends[j].onclick=function(){
+    var btn=this,id=btn.getAttribute("data-chat-id");
+    var input=list.querySelector('.aiDiplomaticChatInput[data-chat-id="'+id+'"]');
+    var message=input?input.value.replace(/^\\s+|\\s+$/g,""):"";
+    if(!message){flash("اول پیام خودت را بنویس.");return;}
+    btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/chat",{action:"send_conflict_proposal",conversation_id:id,message:message},function(res){
+      if(!res||!res.ok){btn.disabled=false;flash((res&&res.error)||"پیام ارسال نشد.");return;}
+      if(input)input.value="";
+      loadState(function(){setInboxOpen(true);});
+      pollAiDiplomaticChat(id,150);
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
+  };
   var buttons=list.querySelectorAll(".cpiDecision");
   for (var i=0;i<buttons.length;i++) buttons[i].onclick=function() {
     var btn=this, proposalId=btn.getAttribute("data-cpi-id");
@@ -3593,12 +3615,26 @@ function renderInbox() {
     var cp=proposals[pi] || {}, incoming=cp.recipient===ST.player, outgoing=cp.initiator===ST.player;
     if (!incoming && !outgoing) continue;
     var cpStatus=cp.status==="pending"?"در انتظار پاسخ":(cp.status==="accepted"?"پذیرفته‌شده":"ردشده");
+    var proposalChats=(ST&&ST.ai_diplomatic_conversations)||[], proposalChat=null;
+    if(incoming) for(var pci=0;pci<proposalChats.length;pci++) if(proposalChats[pci]&&proposalChats[pci].conversation_type==="conflict_proposal"&&proposalChats[pci].proposal_id===cp.id){proposalChat=proposalChats[pci];break;}
     participationHtml += '<div class="inboxCard"><div class="inboxCardHead"><b>'+dashEsc(incoming?cp.initiator:cp.recipient)+'</b><span>'+cpStatus+'</span></div>';
     participationHtml += '<div class="inboxCardTitle">درخواست دیپلماتیک درباره مشارکت در وضعیت درگیری</div>';
     participationHtml += '<div class="inboxFutureNote">این مورد فقط ثبت موضع سیاسی است؛ پذیرش آن هیچ تغییر خودکاری در وضعیت جنگ یا سامانه‌های بازی ایجاد نمی‌کند.</div>';
     if (incoming && cp.status==="pending") {
+      if(!proposalChat) participationHtml += '<button type="button" class="cpiChatStart" data-cpi-id="'+dashEsc(cp.id)+'">شروع گفت‌وگوی سیاسی</button> ';
       participationHtml += '<button type="button" class="cpiDecision" data-cpi-id="'+dashEsc(cp.id)+'" data-cpi-decision="accept">پذیرش درخواست</button> ';
       participationHtml += '<button type="button" class="cpiDecision" data-cpi-id="'+dashEsc(cp.id)+'" data-cpi-decision="decline">رد درخواست</button>';
+    }
+    if(proposalChat){
+      participationHtml += '<div class="aiDiplomaticChatHistory">';
+      var pcm=proposalChat.messages||[];
+      for(var pcj=0;pcj<pcm.length;pcj++) participationHtml += '<div class="aiDiplomaticChatMessage"><b>'+dashEsc(pcm[pcj].sender==="player"?"شما":cp.initiator)+'</b><div>'+dashEsc(pcm[pcj].text||"")+'</div></div>';
+      participationHtml += '</div>';
+      if(proposalChat.status==="open"){
+        participationHtml += '<div class="aiDiplomaticChatComposer"><input class="aiDiplomaticChatInput" data-chat-id="'+dashEsc(proposalChat.id)+'" maxlength="2000" placeholder="پیام سیاسی و دیپلماتیک...">';
+        participationHtml += '<button type="button" class="cpiChatSend" data-chat-id="'+dashEsc(proposalChat.id)+'" '+(proposalChat.pending_request_id?'disabled':'')+'>ارسال</button></div>';
+        if(proposalChat.pending_request_id) participationHtml += '<small>در انتظار پاسخ کشور مقابل…</small>';
+      }
     }
     participationHtml += '</div>';
   }
