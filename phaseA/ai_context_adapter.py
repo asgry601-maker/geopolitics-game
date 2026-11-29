@@ -100,7 +100,7 @@ def _public_topics(state):
             ))
             if proposal_kind not in safe_kinds:
                 proposal_kind = "agreement"
-            topics.append({
+            topics.insert(0, {
                 "kind": proposal_kind,
                 "status": "pending",
                 "parties": parties[:12],
@@ -147,7 +147,7 @@ def _conflict_overview(state, world, engine):
             "intensity": min(3, dyads),
             "summary": "%d recorded conflict pair(s)" % dyads,
         })
-    total = sum(item["dyads"] for item in regions.values())
+    total = len(seen) if isinstance(raw, list) else 0
     return {
         "summary": "%d abstract conflict pair(s) recorded across %d region(s)" % (
             total, sum(1 for item in regions.values() if item["dyads"] > 0)),
