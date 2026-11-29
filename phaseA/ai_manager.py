@@ -380,7 +380,7 @@ def validate_role_payload(provider, role, payload):
     for field in ("component", "counterpart", "topic", "proposal_summary",
                   "public_message", "summary", "headline", "event_id", "reply", "topic",
                   "invitation_id", "reviewing_country", "decision_summary",
-                  "initiating_country"):
+                  "initiating_country", "conversation_id"):
         if field in payload:
             value = payload[field]
             if not isinstance(value, str) or not value.strip() or len(value) > 2000:
