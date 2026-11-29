@@ -106,6 +106,12 @@ def get_state(force=False):
                     AI_MANAGER.update_shared_context(
                         public_context, source="game_engine_adapter")
                     AI_EVENT_DISPATCHER.dispatch_state_events(_cache["state"])
+                    recovery = AI_RESPONSE_GATEWAY.recover_pending_diplomatic_reviews(
+                        _cache["state"], G, limit=20)
+                    if recovery.get("recovered"):
+                        AI_MANAGER.record_event(
+                            "ai_restart_diplomatic_reviews_recovered",
+                            detail=str(recovery.get("recovered")))
                 except Exception as context_error:
                     AI_MANAGER.record_event(
                         "shared_context_adapter_error",
