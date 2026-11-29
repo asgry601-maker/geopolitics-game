@@ -130,6 +130,19 @@ class AIContextAdapterTests(unittest.TestCase):
         self.assertNotIn("terms", topics[0])
         self.assertNotIn("must not leak", repr(topics))
 
+    def test_direct_conflict_participation_proposal_is_publicly_summarized(self):
+        self.state["agreement_proposals"] = [{
+            "id": "A-4", "kind": "direct_conflict_participation",
+            "status": "pending", "parties": ["Iran", "Russia"],
+            "terms": {"private": "must remain private"},
+        }]
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        topics = result["active_diplomatic_topics"]
+        self.assertEqual(topics[0]["kind"], "direct_conflict_participation")
+        self.assertEqual(topics[0]["status"], "pending")
+        self.assertNotIn("terms", topics[0])
+        self.assertNotIn("must remain private", repr(topics))
+
     def test_only_public_agreement_topics_are_shared(self):
         result = ai_context_adapter.build_public_context(self.state, FakeEngine)
         topics = result["active_diplomatic_topics"]
