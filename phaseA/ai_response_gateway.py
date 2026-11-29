@@ -125,7 +125,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
         except (TypeError, ValueError):
             isolated_task = None
         if (isinstance(isolated_task, dict)
-                and isolated_task.get("task") in ("independent_diplomatic_review", "independent_agreement_review", "independent_meeting_review")):
+                and isolated_task.get("task") in ("independent_diplomatic_review", "independent_agreement_review", "independent_meeting_review", "meeting_chat_turn")):
             public_context = {}
     import ai_prompt_builder
     prompt_ok, prompt = ai_prompt_builder.build_prompt(
@@ -146,7 +146,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
                                 "invitation_id", "reviewing_country",
                                 "requesting_country", "conversation_id", "initiative_id",
                                 "inbox_message_id", "message_type", "proposal_id", "meeting_id", "game_date",
-                                "event_id", "target_role")
+                                "event_id", "target_role", "responding_country", "in_reply_to_message_id")
                     if key in decoded_task
                 }
         except (TypeError, ValueError):
