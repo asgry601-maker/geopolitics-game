@@ -75,6 +75,21 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertIn("civilian economic assistance", instruction)
         self.assertIn("battle plans", instruction)
 
+    def test_prompts_allow_only_abstract_conflict_participation_decisions(self):
+        ok, player = ai_prompt_builder.build_prompt(
+            "deepseek", "player_chat",
+            "در بازی از روسیه درخواست کنم به جنگ بپیوندد؟", {})
+        self.assertTrue(ok)
+        self.assertIn("high-level diplomatic decision", player["messages"][0]["content"])
+        self.assertIn("Do not describe attacks", player["messages"][0]["content"])
+
+        ok, diplomacy = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy",
+            "The AI country invites the player to join the conflict.", {})
+        self.assertTrue(ok)
+        self.assertIn("either direction", diplomacy["messages"][0]["content"])
+        self.assertIn("pending, accepted or declined", diplomacy["messages"][0]["content"])
+
     def test_unknown_role_rejected(self):
         self.assertEqual(
             ai_prompt_builder.build_prompt("gemini", "diplomacy")[1],
