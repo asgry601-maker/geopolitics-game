@@ -70,6 +70,27 @@ def snapshot():
         return dict((name, dict(value)) for name, value in _STATES.items())
 
 
+def public_status(now=None):
+    """Return display-safe breaker state, including a live cooldown estimate."""
+    current = time.time() if now is None else float(now)
+    result = {}
+    with _LOCK:
+        for name, state in _STATES.items():
+            opened_until = state.get("opened_until")
+            remaining = 0
+            if state.get("state") == "open" and opened_until is not None:
+                remaining = max(0, int(opened_until - current + 0.999))
+            result[name] = {
+                "state": state.get("state", "closed"),
+                "consecutive_failures": int(state.get("failures", 0)),
+                "cooldown_remaining_seconds": remaining,
+                "last_error": state.get("last_error"),
+                "failure_threshold": _FAILURE_THRESHOLD,
+                "cooldown_seconds": _COOLDOWN_SECONDS,
+            }
+    return result
+
+
 def reset(provider=None):
     """Test helper and local maintenance hook."""
     names = (str(provider),) if provider is not None else tuple(_STATES)
