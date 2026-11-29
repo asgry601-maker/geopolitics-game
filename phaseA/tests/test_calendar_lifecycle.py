@@ -521,6 +521,34 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertNotIn("agreement_status", session)
         self.assertNotIn("agreement_status", duplicate)
 
+    def test_calendar_refresh_ignores_invalid_events_when_counting_active_links(self):
+        session = {
+            "id": "CONV-INVALID-PLUS-ACTIVE",
+            "participants": ["Iran", "France"],
+            "meeting_status": "confirmed",
+            "calendar_event_id": "CAL-ACTIVE",
+            "chat_enabled": False,
+        }
+        invalid = {
+            "id": "CAL-INVALID", "linked_session_id": session["id"],
+            "due_date": "2026-11-31", "status": "invalid",
+        }
+        active = {
+            "id": "CAL-ACTIVE", "linked_session_id": session["id"],
+            "due_date": "2026-12-05", "status": "scheduled",
+        }
+        state = {
+            "game_date": "2026-11-29", "live_ai_active": False,
+            "conversation_sessions": [session],
+            "calendar_events": [invalid, active],
+            "agreement_proposals": [],
+        }
+        geopolitics._refresh_calendar(state)
+        self.assertEqual(invalid["status"], "invalid")
+        self.assertEqual(active["status"], "scheduled")
+        self.assertEqual(active["days_remaining"], 6)
+        self.assertEqual(session["meeting_status"], "confirmed")
+
     def test_agreement_proposal_rejects_ambiguous_duplicate_session_ids(self):
         session = {
             "id": "CONV-DUPLICATE", "participants": ["Iran", "France"],
