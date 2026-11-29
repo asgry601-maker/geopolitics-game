@@ -3531,7 +3531,7 @@ function renderInbox() {
       }
       participationHtml += '</div>';
       if(offer.status==="pending"){
-        participationHtml += '<div class="aiDiplomaticChatComposer"><textarea class="aiDiplomaticChatInput" data-chat-id="'+dashEsc(chat.id)+'" maxlength="4000" placeholder="پیام یا پیشنهاد خود را بنویسید..."></textarea><button type="button" class="aiDiplomaticChatSend" data-chat-id="'+dashEsc(chat.id)+'" '+(chat.pending_request_id?'disabled':'')+'>ارسال پیام</button></div>';
+        participationHtml += '<div class="aiDiplomaticChatComposer"><textarea class="aiDiplomaticChatInput" data-chat-id="'+dashEsc(chat.id)+'" maxlength="1000" placeholder="پیام یا پیشنهاد خود را بنویسید..."></textarea><button type="button" class="aiDiplomaticChatSend" data-chat-id="'+dashEsc(chat.id)+'" '+(chat.pending_request_id?'disabled':'')+'>ارسال پیام</button></div>';
         if(chat.pending_request_id) participationHtml += '<div class="inboxFutureNote">در انتظار پاسخ کشور مقابل…</div>';
       }else participationHtml += '<div class="inboxFutureNote">این گفت‌وگو بسته شده است.</div>';
       participationHtml += '</div>';
