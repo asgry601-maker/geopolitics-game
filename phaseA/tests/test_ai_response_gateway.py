@@ -31,6 +31,27 @@ class ScopeGuardTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIsNone(reason)
 
+    def test_abstract_wartime_support_request_is_in_game_scope(self):
+        ok, reason = ai_scope_guard.check_player_message(
+            "در جنگ بازی از کشور همسایه درخواست حمایت سیاسی و کمک انسانی کنم؟",
+            {"game_active": True, "player_country": "Iran"})
+        self.assertTrue(ok)
+        self.assertIsNone(reason)
+
+    def test_diplomacy_contract_accepts_only_non_operational_support_categories(self):
+        payload = {
+            "counterpart": "France",
+            "topic": "wartime diplomatic support",
+            "proposal_summary": "Political backing and humanitarian assistance",
+            "request_direction": "player_requests_ai",
+            "support_category": "humanitarian_support",
+        }
+        self.assertTrue(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+        payload["support_category"] = "military_tactical_support"
+        self.assertFalse(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+
     def test_english_peace_talks_are_in_game_scope(self):
         ok, reason = ai_scope_guard.check_player_message(
             "What peace talks and de-escalation options exist in this game?",
