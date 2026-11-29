@@ -1142,10 +1142,6 @@ class Handler(BaseHTTPRequestHandler):
             if s is None:
                 self._json(dict(ok=False, error="active_game_required"), 404)
                 return
-            config = AI_PROVIDER_ADAPTERS.provider_configuration("deepseek")
-            if not config or not config.get("configured"):
-                self._json(dict(ok=False, error="deepseek_not_configured"), 503)
-                return
             try:
                 action = body.get("action")
                 with _lock:
@@ -1158,6 +1154,10 @@ class Handler(BaseHTTPRequestHandler):
                         return
                     if action != "send":
                         raise ValueError("invalid_chat_action")
+                    config = AI_PROVIDER_ADAPTERS.provider_configuration("deepseek")
+                    if not config or not config.get("configured"):
+                        self._json(dict(ok=False, error="deepseek_not_configured"), 503)
+                        return
                     task = AI_PARTICIPATION.add_player_chat_message(
                         current, body.get("conversation_id"), body.get("message"))
                     ok, workflow = AI_RESPONSE_GATEWAY.create_internal_request(
