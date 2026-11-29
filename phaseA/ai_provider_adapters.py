@@ -16,6 +16,7 @@ from urllib import request as urlrequest
 from urllib import error as urlerror
 
 import ai_manager
+import provider_resilience
 
 _MAX_RESPONSE_BYTES = 65536
 _DEFAULT_TIMEOUT = 45
@@ -354,8 +355,13 @@ def process_pending(provider, limit=5, transport=None):
     except (TypeError, ValueError):
         count = 5
 
+    allowed, circuit_reason = provider_resilience.allow_request(provider)
+    if not allowed:
+        return {"processed": 0, "failed": 0, "deferred": 0,
+                "circuit": circuit_reason, "items": []}
+
     messages = ai_manager.poll_messages(provider, count)
-    result = {"processed": 0, "failed": 0, "items": []}
+    result = {"processed": 0, "failed": 0, "deferred": 0, "items": []}
     for message in messages:
         envelope = message.get("content", {})
         request_id = envelope.get("request_id") if isinstance(envelope, dict) else None
@@ -391,6 +397,7 @@ def process_pending(provider, limit=5, transport=None):
                                         "status": "rejected",
                                         "reason": str(staged)[:100]})
                 continue
+            provider_resilience.record_success(provider)
             ai_manager.report_provider_success(provider, latency)
             ai_manager.acknowledge_message(provider, message.get("id"), "processed")
             result["processed"] += 1
@@ -398,6 +405,7 @@ def process_pending(provider, limit=5, transport=None):
                                     "status": "staged",
                                     "stage_id": staged.get("stage_id")})
         except ProviderCallError as exc:
+            provider_resilience.record_failure(provider, exc.code)
             ai_manager.report_provider_failure(provider, exc.code, exc.retryable)
             ai_manager.fail_workflow_request(
                 provider, request_id, exc.code, retryable=exc.retryable)
