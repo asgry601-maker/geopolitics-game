@@ -3461,6 +3461,17 @@ function bindParticipationInboxButtons(list) {
 }
 
 /* صندوق پیام‌ها؛ محتوای واقعی AI زنده فقط در فاز F وارد این فهرست می‌شود. */
+function bindAiInitiativeButtons(list) {
+  var buttons=list.querySelectorAll(".aiInitiativeDecision");
+  for (var i=0;i<buttons.length;i++) buttons[i].onclick=function(){
+    var btn=this, id=btn.getAttribute("data-initiative-id"), decision=btn.getAttribute("data-initiative-decision");
+    btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/decision",{initiative_id:id,decision:decision},function(res){
+      if(!res||!res.ok){btn.disabled=false;flash((res&&res.error)||"پاسخ پیشنهاد ثبت نشد.");return;}
+      loadState(function(){setInboxOpen(true);flash(decision==="accept"?"پیشنهاد دیپلماتیک پذیرفته شد.":"پیشنهاد دیپلماتیک رد شد.");});
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response)+" — پاسخ پیشنهاد ثبت نشد.");});
+  };
+}
 function renderInbox() {
   var list = el("inboxList"), count = el("inboxUnreadCount");
   var messages = (ST && ST.inbox_messages) || [], unread = 0, html = "", participationHtml = "";
@@ -3499,15 +3510,7 @@ function renderInbox() {
   if (!messages.length) {
     list.innerHTML = participationHtml + '<div class="inboxEmpty">📭 هنوز پیام دیگری دریافت نشده است.</div>';
     bindParticipationInboxButtons(list);
-  var initiativeButtons=list.querySelectorAll(".aiInitiativeDecision");
-  for (var ab=0;ab<initiativeButtons.length;ab++) initiativeButtons[ab].onclick=function(){
-    var btn=this, id=btn.getAttribute("data-initiative-id"), decision=btn.getAttribute("data-initiative-decision");
-    btn.disabled=true;
-    postJSON("api/diplomatic-initiatives/decision",{initiative_id:id,decision:decision},function(res){
-      if(!res||!res.ok){btn.disabled=false;flash((res&&res.error)||"پاسخ پیشنهاد ثبت نشد.");return;}
-      loadState(function(){setInboxOpen(true);flash(decision==="accept"?"پیشنهاد دیپلماتیک پذیرفته شد.":"پیشنهاد دیپلماتیک رد شد.");});
-    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response)+" — پاسخ پیشنهاد ثبت نشد.");});
-  };
+    bindAiInitiativeButtons(list);
     return;
   }
   for (var j=messages.length-1;j>=0;j--) {
@@ -3525,6 +3528,7 @@ function renderInbox() {
   }
   list.innerHTML = participationHtml + html;
   bindParticipationInboxButtons(list);
+  bindAiInitiativeButtons(list);
   var buttons=list.querySelectorAll(".inboxShowBtn");
   for (var k=0;k<buttons.length;k++) buttons[k].onclick=function(){
     var mid=this.getAttribute("data-message-id"), body=el("inboxBody_"+mid);
