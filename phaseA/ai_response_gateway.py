@@ -15,6 +15,21 @@ _STAGE_LIMIT = 200
 _STAGE_TTL_SECONDS = 1800
 _STAGED = {}
 _STAGE_ORDER = []
+_DELIVERY_QUEUES = {
+    "game_chat": [],
+    "diplomacy_ui": [],
+    "world_news": [],
+    "quality_dashboard": [],
+    "conflict_overview": [],
+}
+_CONSUMER_BY_ROLE = {
+    "player_chat": "game_chat",
+    "diplomacy": "diplomacy_ui",
+    "world_reactions": "world_news",
+    "news_chat": "world_news",
+    "quality_monitor": "quality_dashboard",
+    "abstract_conflict_overview": "conflict_overview",
+}
 
 
 def create_player_request(sender, sender_role, recipient, recipient_role,
@@ -32,7 +47,7 @@ def create_player_request(sender, sender_role, recipient, recipient_role,
         "scope_instruction": ai_scope_guard.provider_instruction(),
     }
     return ai_manager.create_workflow_request(
-        sender, sender_role, recipient, recipient_role, payload,
+        "game_engine", "game_runtime", recipient, recipient_role, payload,
         timeout_seconds=timeout_seconds)
 
 
@@ -90,6 +105,8 @@ def receive_provider_response(provider, role, request_id, correlation_id,
         "provider": str(provider),
         "role": str(role),
         "status": "staged",
+        "consumer": _CONSUMER_BY_ROLE.get(str(role)),
+        "delivery_status": "queued",
         "staged_at": now,
         "content": copy.deepcopy(payload),
         "informational_only": True,
@@ -101,6 +118,12 @@ def receive_provider_response(provider, role, request_id, correlation_id,
             return False, "duplicate_staged_response"
         _STAGED[str(request_id)] = staged
         _STAGE_ORDER.append(str(request_id))
+        consumer = staged.get("consumer")
+        if consumer in _DELIVERY_QUEUES:
+            queue = _DELIVERY_QUEUES[consumer]
+            queue.append(str(request_id))
+            if len(queue) > _STAGE_LIMIT:
+                queue.pop(0)
         _prune_staged_locked(now)
     ai_manager.record_event("ai_response_staged", provider=provider,
                             detail=str(role))
@@ -148,4 +171,49 @@ def staged_snapshot():
             "ttl_seconds": _STAGE_TTL_SECONDS,
             "counts": counts,
             "state_mutation_enabled": False,
+        }
+
+
+
+def poll_consumer(consumer, limit=10):
+    """Deliver staged outputs only to the subsystem assigned to their role."""
+    consumer = str(consumer)
+    if consumer not in _DELIVERY_QUEUES:
+        return []
+    try:
+        count = max(1, min(int(limit), 30))
+    except (TypeError, ValueError):
+        count = 10
+    now = time.time()
+    delivered = []
+    with _LOCK:
+        _prune_staged_locked(now)
+        queue = _DELIVERY_QUEUES[consumer]
+        while queue and len(delivered) < count:
+            request_id = queue.pop(0)
+            item = _STAGED.get(request_id)
+            if item is None or item.get("consumer") != consumer:
+                continue
+            if item.get("delivery_status") != "queued":
+                continue
+            item["delivery_status"] = "delivered"
+            item["delivered_at"] = now
+            delivered.append(copy.deepcopy(item))
+    if delivered:
+        ai_manager.record_event("ai_response_delivered", detail=consumer)
+    return delivered
+
+
+def delivery_snapshot():
+    """Return queue counts only; never expose response bodies."""
+    with _LOCK:
+        return {
+            consumer: {
+                "queued": sum(
+                    1 for request_id in queue
+                    if request_id in _STAGED
+                    and _STAGED[request_id].get("delivery_status") == "queued"
+                )
+            }
+            for consumer, queue in _DELIVERY_QUEUES.items()
         }
