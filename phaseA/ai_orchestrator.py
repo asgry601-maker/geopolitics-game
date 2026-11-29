@@ -205,7 +205,7 @@ def _schedule_pending_meeting_reviews(state, engine):
                 if ai_response_gateway.has_pending_meeting_review_response(
                         meeting_id, country):
                     continue
-                active = ai_manager.find_active_workflow("deepseek", "diplomacy", task)
+                active = ai_manager.find_workflow_by_identity("deepseek", "diplomacy", task)
                 if active is not None:
                     continue
                 import json
