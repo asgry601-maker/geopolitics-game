@@ -3472,6 +3472,38 @@ function bindAiInitiativeButtons(list) {
     },function(code,response){btn.disabled=false;flash(netErrMsg(code,response)+" — پاسخ پیشنهاد ثبت نشد.");});
   };
 }
+function pollAiDiplomaticChat(conversationId, attempts) {
+  getJSON("api/diplomatic-initiatives/chat?conversation_id="+encodeURIComponent(conversationId),function(res){
+    if(!res||!res.ok){flash((res&&res.error)||"گفت‌وگو بارگذاری نشد.");return;}
+    var conv=res.conversation||{};
+    if(conv.pending_request_id && attempts>0){window.setTimeout(function(){pollAiDiplomaticChat(conversationId,attempts-1);},1400);return;}
+    loadState(function(){setInboxOpen(true);});
+    if(!conv.pending_request_id) flash("پاسخ کشور مقابل دریافت شد.");
+  },function(){if(attempts>0)window.setTimeout(function(){pollAiDiplomaticChat(conversationId,attempts-1);},1800);});
+}
+function bindAiDiplomaticChatButtons(list) {
+  var starts=list.querySelectorAll(".aiInitiativeChatStart");
+  for(var i=0;i<starts.length;i++) starts[i].onclick=function(){
+    var btn=this;btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/chat",{action:"start",initiative_id:btn.getAttribute("data-initiative-id")},function(r){
+      if(!r||!r.ok){btn.disabled=false;flash((r&&r.error)||"گفت‌وگو آغاز نشد.");return;}
+      loadState(function(){setInboxOpen(true);});
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
+  };
+  var sends=list.querySelectorAll(".aiDiplomaticChatSend");
+  for(var j=0;j<sends.length;j++) sends[j].onclick=function(){
+    var btn=this,id=btn.getAttribute("data-chat-id"),input=list.querySelector('.aiDiplomaticChatInput[data-chat-id="'+id+'"]');
+    var message=input?input.value.replace(/^\s+|\s+$/g,""):"";
+    if(!message){flash("اول پیام خودت را بنویس.");return;}
+    btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/chat",{action:"send",conversation_id:id,message:message},function(r){
+      if(!r||!r.ok){btn.disabled=false;flash((r&&r.error)||"پیام ارسال نشد.");return;}
+      if(input)input.value="";
+      loadState(function(){setInboxOpen(true);});
+      pollAiDiplomaticChat(id,35);
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
+  };
+}
 function renderInbox() {
   var list = el("inboxList"), count = el("inboxUnreadCount");
   var messages = (ST && ST.inbox_messages) || [], unread = 0, html = "", participationHtml = "";
@@ -3483,13 +3515,30 @@ function renderInbox() {
     var offer=initiatives[ai] || {};
     if (offer.recipient!==ST.player) continue;
     var offerStatus=offer.status==="pending"?"در انتظار تصمیم شما":(offer.status==="accepted"?"پذیرفته‌شده":"ردشده");
+    var chatSessions=(ST&&ST.ai_diplomatic_conversations)||[], chat=null;
+    for(var cs=0;cs<chatSessions.length;cs++) if(chatSessions[cs]&&chatSessions[cs].initiative_id===offer.id){chat=chatSessions[cs];break;}
     participationHtml += '<div class="inboxCard"><div class="inboxCardHead"><b>'+dashEsc(offer.initiator||"کشور پیشنهاددهنده")+'</b><span>'+offerStatus+'</span></div>';
     participationHtml += '<div class="inboxCardTitle">'+dashEsc(offer.topic||"پیشنهاد دیپلماتیک جدید")+'</div>';
     participationHtml += '<div>'+dashEsc(offer.summary||"خلاصه‌ای ثبت نشده است.")+'</div>';
-    participationHtml += '<div class="inboxFutureNote">این پیشنهاد سیاسی/غیرنظامی است و تا تأیید شما هیچ توافقی ایجاد نمی‌کند.</div>';
+    participationHtml += '<div class="inboxFutureNote">این پیشنهاد سیاسی/غیرنظامی است؛ تا تأیید صریح شما توافقی ایجاد نمی‌شود.</div>';
+    if(offer.status==="pending" && !chat) participationHtml += '<button type="button" class="aiInitiativeChatStart" data-initiative-id="'+dashEsc(offer.id)+'">شروع گفت‌وگوی زنده</button>';
+    if(chat){
+      participationHtml += '<div class="aiDiplomaticChat" data-chat-id="'+dashEsc(chat.id)+'"><div class="aiDiplomaticChatLog">';
+      var chatMessages=chat.messages||[];
+      for(var cm=0;cm<chatMessages.length;cm++){
+        var msg=chatMessages[cm]||{}, mine=msg.sender==="player";
+        participationHtml += '<div class="aiDiplomaticChatMessage '+(mine?'mine':'theirs')+'"><b>'+dashEsc(mine?'شما':(msg.country||offer.initiator))+'</b><div>'+dashEsc(msg.text||'')+'</div></div>';
+      }
+      participationHtml += '</div>';
+      if(offer.status==="pending"){
+        participationHtml += '<div class="aiDiplomaticChatComposer"><textarea class="aiDiplomaticChatInput" data-chat-id="'+dashEsc(chat.id)+'" maxlength="4000" placeholder="پیام یا پیشنهاد خود را بنویسید..."></textarea><button type="button" class="aiDiplomaticChatSend" data-chat-id="'+dashEsc(chat.id)+'" '+(chat.pending_request_id?'disabled':'')+'>ارسال پیام</button></div>';
+        if(chat.pending_request_id) participationHtml += '<div class="inboxFutureNote">در انتظار پاسخ کشور مقابل…</div>';
+      }else participationHtml += '<div class="inboxFutureNote">این گفت‌وگو بسته شده است.</div>';
+      participationHtml += '</div>';
+    }
     if (offer.status==="pending") {
-      participationHtml += '<button type="button" class="aiInitiativeDecision" data-initiative-id="'+dashEsc(offer.id)+'" data-initiative-decision="accept">پذیرش پیشنهاد</button> ';
-      participationHtml += '<button type="button" class="aiInitiativeDecision" data-initiative-id="'+dashEsc(offer.id)+'" data-initiative-decision="decline">رد پیشنهاد</button>';
+      participationHtml += '<div class="aiDiplomaticDecisionRow"><button type="button" class="aiInitiativeDecision" data-initiative-id="'+dashEsc(offer.id)+'" data-initiative-decision="accept">پذیرفتن پیشنهاد</button> ';
+      participationHtml += '<button type="button" class="aiInitiativeDecision" data-initiative-id="'+dashEsc(offer.id)+'" data-initiative-decision="decline">نپذیرفتن پیشنهاد</button></div>';
     }
     participationHtml += '</div>';
   }
@@ -3511,6 +3560,7 @@ function renderInbox() {
     list.innerHTML = participationHtml + '<div class="inboxEmpty">📭 هنوز پیام دیگری دریافت نشده است.</div>';
     bindParticipationInboxButtons(list);
     bindAiInitiativeButtons(list);
+    bindAiDiplomaticChatButtons(list);
     return;
   }
   for (var j=messages.length-1;j>=0;j--) {
@@ -3529,6 +3579,7 @@ function renderInbox() {
   list.innerHTML = participationHtml + html;
   bindParticipationInboxButtons(list);
   bindAiInitiativeButtons(list);
+  bindAiDiplomaticChatButtons(list);
   var buttons=list.querySelectorAll(".inboxShowBtn");
   for (var k=0;k<buttons.length;k++) buttons[k].onclick=function(){
     var mid=this.getAttribute("data-message-id"), body=el("inboxBody_"+mid);
