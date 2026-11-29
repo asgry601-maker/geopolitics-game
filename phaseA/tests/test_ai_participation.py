@@ -533,6 +533,26 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             add_inbox_chat_message(
                 self.state, conv["id"], "A reply from the wrong player.")
 
+    def test_inbox_chat_request_binding_checks_source_message_identity(self):
+        from ai_participation import start_inbox_message_conversation
+        self.state["inbox_messages"] = [{
+            "id": "MSG-000004", "sender_country": "Brazil",
+            "message_type": "request", "title": "Mediation request",
+            "body": "Request a peaceful dialogue.",
+            "response_allowed": True,
+        }]
+        conv = start_inbox_message_conversation(
+            self.state, "MSG-000004")["conversation"]
+        self.state["inbox_messages"][0]["sender_country"] = "Japan"
+        with self.assertRaises(ValueError):
+            ai_participation.set_chat_pending_request(
+                self.state, conv["id"], "inbox-chat-req-1")
+        self.state["inbox_messages"][0]["sender_country"] = "Brazil"
+        stored = ai_participation.set_chat_pending_request(
+            self.state, conv["id"], "inbox-chat-req-2")
+        self.assertEqual(stored["pending_request_id"], "inbox-chat-req-2")
+        self.assertEqual(stored["inbox_message_id"], "MSG-000004")
+
     def test_inbox_chat_and_initiative_chat_are_isolated(self):
         from ai_participation import start_inbox_message_conversation
         offer = ai_participation.create_ai_diplomatic_initiative(
