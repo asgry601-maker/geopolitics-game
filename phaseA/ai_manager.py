@@ -77,6 +77,22 @@ def provider_status(provider=None):
                     for name, state in _PROVIDER_STATE.items())
 
 
+def set_provider_configured(provider, configured):
+    """Synchronize non-secret credential availability from the adapter layer."""
+    name = str(provider)
+    if name not in _PROVIDER_STATE:
+        return False
+    configured = bool(configured)
+    with _LOCK:
+        state = _PROVIDER_STATE[name]
+        state["configured"] = configured
+        if configured and state["status"] == "not_configured":
+            state["status"] = "configured_not_tested"
+        elif not configured and state["status"] == "configured_not_tested":
+            state["status"] = "not_configured"
+    return True
+
+
 def report_provider_success(provider, latency_ms=None):
     """Called by a provider adapter after a validated successful response."""
     name = str(provider)
@@ -139,7 +155,8 @@ def health_snapshot():
         "event_count": len(recent_events(_EVENT_LIMIT)),
         "mailbox": mailbox_snapshot(),
         "network_adapters_enabled": any(
-            bool(os.environ.get(key, "").strip()) for key in ENV_KEYS.values()
+            state.get("configured", False)
+            for state in provider_status().values()
         ),
     }
 
