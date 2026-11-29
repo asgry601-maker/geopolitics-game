@@ -51,13 +51,42 @@ class ProviderCallError(Exception):
         self.retryable = bool(retryable)
 
 
+def _local_credentials(provider):
+    """Read the optional local credential file; never expose it in metadata."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "api_key.local")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return None, None
+    if not isinstance(data, dict) or data.get("provider") != str(provider):
+        return None, None
+    key = data.get("key")
+    model = data.get("model")
+    if not isinstance(key, str) or not key.strip():
+        key = None
+    if not isinstance(model, str) or not model.strip() or len(model.strip()) > 120:
+        model = None
+    return (key.strip() if key else None), (model.strip() if model else None)
+
+
+def _provider_credentials(provider):
+    """Resolve environment credentials first, then the matching local file."""
+    config = _PROVIDER_CONFIG.get(str(provider))
+    if config is None:
+        raise ProviderCallError("unknown_provider")
+    local_key, local_model = _local_credentials(provider)
+    key = os.environ.get(config["key_env"], "").strip() or local_key
+    model = os.environ.get(config["model_env"], "").strip() or local_model
+    return key, model or config["default_model"]
+
+
 def provider_configuration(provider):
     """Return non-secret configuration metadata for one provider."""
     config = _PROVIDER_CONFIG.get(str(provider))
     if config is None:
         return None
-    key = os.environ.get(config["key_env"], "").strip()
-    model = os.environ.get(config["model_env"], config["default_model"]).strip()
+    key, model = _provider_credentials(provider)
     return {
         "provider": str(provider),
         "configured": bool(key),
@@ -65,6 +94,10 @@ def provider_configuration(provider):
         "model": model,
         "credential_env": config["key_env"],
         "model_env": config["model_env"],
+        "credential_source": (
+            "environment" if os.environ.get(config["key_env"], "").strip()
+            else ("local_file" if _local_credentials(provider)[0] else "none")
+        ),
     }
 
 
@@ -98,10 +131,9 @@ def build_provider_http_request(provider, request_payload):
     config = _PROVIDER_CONFIG.get(provider)
     if config is None:
         raise ProviderCallError("unknown_provider")
-    api_key = os.environ.get(config["key_env"], "").strip()
+    api_key, model = _provider_credentials(provider)
     if not api_key:
         raise ProviderCallError("api_key_not_configured")
-    model = os.environ.get(config["model_env"], config["default_model"]).strip()
     if not model or len(model) > 120:
         raise ProviderCallError("model_not_configured")
 
