@@ -132,7 +132,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
                     for key in ("task", "initiating_country", "counterpart",
                                 "invitation_id", "reviewing_country",
                                 "requesting_country", "conversation_id", "initiative_id",
-                                "inbox_message_id", "message_type", "proposal_id")
+                                "inbox_message_id", "message_type", "proposal_id", "game_date")
                     if key in decoded_task
                 }
         except (TypeError, ValueError):
@@ -142,26 +142,32 @@ def create_internal_request(provider, role, state, engine, task_input=None,
         timeout_seconds=timeout_seconds, task_metadata=task_metadata)
 
 
-def recover_pending_diplomatic_reviews(state, engine, limit=20):
-    """Rebuild only still-pending invitation reviews from trusted game state.
-
-    The original prompt and response are never restored. A fresh role prompt is
-    rebuilt from the current save, and an atomic claim prevents duplicate replay.
-    """
+def recover_pending_diplomatic_workflows(state, engine, limit=20):
+    """Rebuild eligible diplomatic tasks from the latest trusted game save."""
     if not isinstance(state, dict) or engine is None:
-        return {"recovered": 0, "skipped": 0, "failed": 0}
+        return {"recovered": 0, "skipped": 0, "failed": 0,
+                "state_updated": False, "items": []}
     try:
         count = max(1, min(int(limit), 30))
     except (TypeError, ValueError):
         count = 20
+    supported = (
+        "independent_diplomatic_review",
+        "proactive_diplomatic_initiative",
+        "initiative_chat_turn",
+        "inbox_message_chat_turn",
+        "conflict_proposal_chat_turn",
+    )
     snapshot = ai_manager.workflow_snapshot(limit=100)
-    result = {"recovered": 0, "skipped": 0, "failed": 0, "items": []}
+    result = {"recovered": 0, "skipped": 0, "failed": 0,
+              "state_updated": False, "items": []}
     for item in snapshot.get("requests", []):
         metadata = item.get("task_metadata", {})
+        task_kind = metadata.get("task")
         if (item.get("recovery_action") != "manual_resubmit_required"
                 or item.get("recipient") != "deepseek"
                 or item.get("recipient_role") != "diplomacy"
-                or metadata.get("task") != "independent_diplomatic_review"):
+                or task_kind not in supported):
             continue
         if result["recovered"] + result["skipped"] + result["failed"] >= count:
             break
@@ -170,44 +176,81 @@ def recover_pending_diplomatic_reviews(state, engine, limit=20):
         if not claimed:
             continue
         try:
-            proposal_id = metadata.get("invitation_id")
-            reviewer = metadata.get("reviewing_country")
-            requester = metadata.get("requesting_country")
-            proposal = None
-            for record in state.get("conflict_participation_proposals", []):
-                if isinstance(record, dict) and record.get("id") == proposal_id:
-                    proposal = record
-                    break
-            if (not proposal or proposal.get("status") != "pending"
-                    or proposal.get("recipient") != reviewer
-                    or proposal.get("initiator") != requester
-                    or reviewer == state.get("player")):
-                ai_manager.finish_restart_recovery(
-                    original_id, "recovery_not_applicable")
-                result["skipped"] += 1
-                continue
-            task = ai_participation.build_independent_review_task(state, proposal)
-            ok, replacement = create_internal_request(
-                "deepseek", "diplomacy", state, engine,
-                task_input=json.dumps(task, ensure_ascii=False,
-                                      separators=(",", ":")),
-                timeout_seconds=180)
-            if not ok:
-                ai_manager.finish_restart_recovery(original_id, "recovery_failed")
-                result["failed"] += 1
-                continue
+            task = None
+            conversation_id = None
+            if task_kind == "independent_diplomatic_review":
+                proposal_id = metadata.get("invitation_id")
+                proposal = next((
+                    record for record in state.get("conflict_participation_proposals", [])
+                    if isinstance(record, dict) and record.get("id") == proposal_id
+                ), None)
+                if (proposal is None or proposal.get("status") != "pending"
+                        or proposal.get("recipient") != metadata.get("reviewing_country")
+                        or proposal.get("initiator") != metadata.get("requesting_country")
+                        or proposal.get("recipient") == state.get("player")):
+                    raise ValueError("review_no_longer_pending")
+                task = ai_participation.build_independent_review_task(state, proposal)
+
+            elif task_kind == "proactive_diplomatic_initiative":
+                country = metadata.get("initiating_country")
+                current_day = str(state.get("game_date") or "")
+                if (not country or metadata.get("game_date") != current_day
+                        or any(isinstance(offer, dict)
+                               and offer.get("initiator") == country
+                               and offer.get("created_date") == current_day
+                               for offer in state.get("ai_diplomatic_initiatives", []))):
+                    raise ValueError("initiative_review_no_longer_current")
+                task = ai_participation.build_proactive_diplomacy_task(
+                    state, country)
+
+            else:
+                conversation_id = metadata.get("conversation_id")
+                task = ai_participation.build_chat_recovery_task(
+                    state, conversation_id, original_id)
+
+            if not isinstance(task, dict) or task.get("task") != task_kind:
+                raise ValueError("reconstructed_task_mismatch")
+
+            active = ai_manager.find_active_workflow(
+                "deepseek", "diplomacy", metadata)
+            if active is not None:
+                replacement_id = active.get("request_id")
+            else:
+                ok, replacement = create_internal_request(
+                    "deepseek", "diplomacy", state, engine,
+                    task_input=json.dumps(task, ensure_ascii=False,
+                                          separators=(",", ":")),
+                    timeout_seconds=180)
+                if not ok:
+                    ai_manager.finish_restart_recovery(
+                        original_id, "recovery_failed")
+                    result["failed"] += 1
+                    continue
+                replacement_id = replacement.get("request_id")
+
+            if conversation_id:
+                ai_participation.replace_chat_pending_request(
+                    state, conversation_id, original_id, replacement_id)
+                result["state_updated"] = True
             ai_manager.finish_restart_recovery(
-                original_id, "recovered", replacement.get("request_id"))
+                original_id, "recovered", replacement_id)
             result["recovered"] += 1
             result["items"].append({
                 "original_request_id": original_id,
-                "replacement_request_id": replacement.get("request_id"),
-                "proposal_id": proposal_id,
+                "replacement_request_id": replacement_id,
+                "task": task_kind,
             })
         except (ValueError, TypeError, KeyError):
-            ai_manager.finish_restart_recovery(original_id, "recovery_failed")
-            result["failed"] += 1
+            ai_manager.finish_restart_recovery(
+                original_id, "recovery_not_applicable")
+            result["skipped"] += 1
     return result
+
+
+def recover_pending_diplomatic_reviews(state, engine, limit=20):
+    """Backward-compatible name for the expanded diplomacy recovery flow."""
+    return recover_pending_diplomatic_workflows(state, engine, limit=limit)
+
 
 
 def dispatch_pending_public_events(state, engine, limit=20):
