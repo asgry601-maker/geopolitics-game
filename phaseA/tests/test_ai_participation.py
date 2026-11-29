@@ -833,5 +833,33 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertEqual(self.state, before)
 
 
+    def test_agreement_review_task_is_bound_to_one_pending_ai_party(self):
+        proposal = {
+            "id": "AGR-000041", "kind": "pact", "pact_type": "trade",
+            "initiator": "Iran", "parties": ["Iran", "France", "Japan"],
+            "status": "pending", "accepted_by": ["Iran"], "rejected_by": [],
+        }
+        self.state["agreement_proposals"] = [proposal]
+        self.state["world"]["France"] = {
+            "region": "West", "eco": 80, "stab": 65,
+        }
+        self.state["world"]["Japan"] = {
+            "region": "East", "eco": 120, "stab": 75,
+        }
+        task = ai_participation.build_agreement_review_task(
+            self.state, "AGR-000041", "France")
+        self.assertEqual(task["task"], "independent_agreement_review")
+        self.assertEqual(task["reviewing_country"], "France")
+        self.assertEqual(task["requesting_country"], "Iran")
+        self.assertEqual(task["decision_options"], ["accept", "reject"])
+        self.assertEqual(task["reviewing_country_context"]["economy"], 80)
+        with self.assertRaises(ValueError):
+            ai_participation.build_agreement_review_task(
+                self.state, "AGR-000041", "Brazil")
+        proposal["accepted_by"].append("France")
+        with self.assertRaises(ValueError):
+            ai_participation.build_agreement_review_task(
+                self.state, "AGR-000041", "France")
+
 if __name__ == "__main__":
     unittest.main()
