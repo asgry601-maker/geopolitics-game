@@ -151,6 +151,29 @@ class AIContextAdapterTests(unittest.TestCase):
         self.assertNotIn("CAL-UNKNOWN-LINKED", calendar_ids)
         self.assertNotIn("EV-SECRET-LINKED", event_ids)
 
+    def test_ambiguous_linked_session_ids_are_hidden_from_public_context(self):
+        self.state["conversation_sessions"] = [
+            {"id": "CONV-DUPLICATE", "visibility_mode": "public"},
+            {"id": "CONV-DUPLICATE", "visibility_mode": "confidential"},
+        ]
+        self.state["calendar_events"].append({
+            "id": "CAL-AMBIGUOUS", "category": "meeting",
+            "due_date": "2026-11-10", "status": "scheduled",
+            "linked_session_id": "CONV-DUPLICATE",
+        })
+        self.state["game_events"].append({
+            "id": "EV-AMBIGUOUS", "category": "diplomacy",
+            "country": "France", "date": "2026-11-06",
+            "status": "recorded", "severity": 2,
+            "linked_session_id": "CONV-DUPLICATE",
+        })
+
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        calendar_ids = [item["id"] for item in result["upcoming_calendar_events"]]
+        event_ids = [item["id"] for item in result["public_events"]]
+        self.assertNotIn("CAL-AMBIGUOUS", calendar_ids)
+        self.assertNotIn("EV-AMBIGUOUS", event_ids)
+
     def test_does_not_expose_military_or_private_conversation_data(self):
         result = ai_context_adapter.build_public_context(self.state, FakeEngine)
         encoded = repr(result)
