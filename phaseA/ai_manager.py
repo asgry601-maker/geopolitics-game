@@ -341,6 +341,12 @@ _ROLE_PAYLOAD_RULES = {
         "participation_decision": ("accept", "decline", "pending"),
         "agreement_decision": ("accept", "reject"),
         "meeting_decision": ("accept", "reject"),
+        "meeting_chat_turn": {
+            "required": ("counterpart", "topic", "proposal_summary", "meeting_id",
+                         "responding_country", "in_reply_to_message_id", "reply"),
+            "allowed": ("counterpart", "topic", "proposal_summary", "meeting_id",
+                        "responding_country", "in_reply_to_message_id", "reply"),
+        },
         "response_position": ("supportive", "neutral", "opposed", "pending"),
         "request_direction": ("player_requests_ai", "ai_requests_player",
                               "ai_offers_player", "player_offers_ai"),
@@ -1180,13 +1186,13 @@ _RECOVERY_TASKS = (
     "proactive_diplomatic_initiative",
     "initiative_chat_turn",
     "inbox_message_chat_turn",
-    "conflict_proposal_chat_turn",
+    "conflict_proposal_chat_turn", "meeting_chat_turn",
 )
 _SAFE_METADATA_TASKS = _RECOVERY_TASKS + ("public_event_reaction",)
 _RECOVERY_METADATA_KEYS = (
     "task", "invitation_id", "reviewing_country", "requesting_country",
     "initiating_country", "counterpart", "conversation_id", "initiative_id",
-    "inbox_message_id", "message_type", "proposal_id", "meeting_id", "game_date",
+    "inbox_message_id", "message_type", "proposal_id", "meeting_id", "responding_country", "in_reply_to_message_id", "game_date",
     "event_id", "target_role",
 )
 
