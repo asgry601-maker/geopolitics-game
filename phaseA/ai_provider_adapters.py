@@ -306,6 +306,44 @@ def call_provider(provider, request_payload, transport=None, timeout=_DEFAULT_TI
     return payload, latency_ms
 
 
+def test_provider_connection(provider, transport=None, timeout=15):
+    """Perform one explicit, minimal connection check; return no provider text."""
+    provider = str(provider)
+    config = provider_configuration(provider)
+    if not config or not config.get("configured"):
+        raise ProviderCallError("api_key_not_configured")
+    request_payload = {
+        "scope": "game_only",
+        "prompt": {
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "This is a connection check for an in-game informational AI. "
+                        "Do not provide real-world advice. Return only the JSON object "
+                        "{\\"ok\\":true,\\"message\\":\\"connected\\"}."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": "{\\"task\\":\\"provider_connection_test\\","
+                               "\\"scope\\":\\"game_only\\"}",
+                },
+            ],
+        },
+    }
+    try:
+        payload, latency_ms = call_provider(
+            provider, request_payload, transport=transport, timeout=timeout)
+        if payload.get("ok") is not True:
+            raise ProviderCallError("connection_test_invalid_response")
+    except ProviderCallError as exc:
+        ai_manager.report_provider_failure(provider, exc.code, exc.retryable)
+        raise
+    ai_manager.report_provider_success(provider, latency_ms)
+    return {"ok": True, "provider": provider, "latency_ms": latency_ms}
+
+
 def process_pending(provider, limit=5, transport=None):
     """Process queued workflows for one provider; isolate failures per request."""
     provider = str(provider)
