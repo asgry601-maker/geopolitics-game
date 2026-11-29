@@ -265,6 +265,7 @@ def api_state(s):
         agreement_history=(s.get("agreement_history") or [])[-100:],
         agreement_sequence=s.get("agreement_sequence", 0),
         conflict_participation_proposals=AI_PARTICIPATION.public_snapshot(s, 100),
+        ai_diplomatic_initiatives=AI_PARTICIPATION.public_initiatives_snapshot(s, 50),
         diplomatic_history=(s.get("diplomatic_history") or [])[-100:],
         player_sanctions=s.get("player_sanctions", {}),
         player_sanction_history=(s.get("player_sanction_history") or [])[-50:],
@@ -1049,6 +1050,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
                 self._json(dict(ok=False, error="خطا در ثبت درخواست دیپلماتیک: %s" % exc), 500)
+        elif path == "api/diplomatic-initiatives/decision":
+            if s is None:
+                self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    result = AI_PARTICIPATION.decide_ai_diplomatic_initiative(
+                        current, body.get("initiative_id"), body.get("decision"))
+                    G.save(current)
+                self._json(dict(result, state=api_state(get_state(True))))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="خطا در ثبت پاسخ پیشنهاد دیپلماتیک: %s" % exc), 500)
         elif path == "api/conflict-participation/decision":
             if s is None:
                 self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
