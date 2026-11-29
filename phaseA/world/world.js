@@ -3520,6 +3520,32 @@ function bindAiDiplomaticChatButtons(list) {
       pollAiDiplomaticChat(id,150);
     },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
   };
+  var inboxStarts=list.querySelectorAll(".aiInboxChatStart");
+  for(var k=0;k<inboxStarts.length;k++) inboxStarts[k].onclick=function(){
+    var btn=this;btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/chat",{
+      action:"start_inbox",message_id:btn.getAttribute("data-message-id")
+    },function(r){
+      if(!r||!r.ok){btn.disabled=false;flash((r&&r.error)||"گفت‌وگوی این درخواست آغاز نشد.");return;}
+      loadState(function(){setInboxOpen(true);});
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
+  };
+  var inboxSends=list.querySelectorAll(".aiInboxChatSend");
+  for(var q=0;q<inboxSends.length;q++) inboxSends[q].onclick=function(){
+    var btn=this,id=btn.getAttribute("data-chat-id");
+    var input=list.querySelector('.aiInboxChatInput[data-chat-id="'+id+'"]');
+    var message=input?input.value.replace(/^\s+|\s+$/g,""):"";
+    if(!message){flash("اول پیام خودت را بنویس.");return;}
+    btn.disabled=true;
+    postJSON("api/diplomatic-initiatives/chat",{
+      action:"send_inbox",conversation_id:id,message:message
+    },function(r){
+      if(!r||!r.ok){btn.disabled=false;flash((r&&r.error)||"پیام ارسال نشد.");return;}
+      if(input)input.value="";
+      loadState(function(){setInboxOpen(true);});
+      pollAiDiplomaticChat(id,150);
+    },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
+  };
 }
 function renderInbox() {
   var list = el("inboxList"), count = el("inboxUnreadCount");
@@ -3594,6 +3620,31 @@ function renderInbox() {
       html += '<div class="inboxFutureNote">تاریخ پیشنهادی نشست: '+dashEsc(m.metadata && m.metadata.meeting_date ? m.metadata.meeting_date : 'ثبت‌شده در نشست')+'</div>';
       html += '<button type="button" class="inboxMeetingDecision" data-message-id="'+safeId+'" data-meeting-decision="accept">پذیرش تاریخ نشست</button> <button type="button" class="inboxMeetingDecision" data-message-id="'+safeId+'" data-meeting-decision="reject">رد درخواست</button>';
     } else if (m.response_allowed || m.conversation_id) html += '<label>تاریخ پیشنهادی پاسخ <input type="date" class="inboxMeetingDate" data-message-date="'+safeId+'" min="'+dashEsc(calendarNextDate())+'" value="'+dashEsc(linkedSessionDate||calendarNextDate())+'"></label><button type="button" class="inboxReplyBtn" data-message-id="' + safeId + '">پیشنهاد نشست و رفتن به تریبون</button><div class="inboxFutureNote">تاریخ ابتدا به طرف مقابل پیشنهاد می‌شود؛ تا پذیرش آن، نشست در تقویم قطعی و قابل گفت‌وگو نیست.</div>';
+    var inboxChatTypes=["request","treaty_offer","alliance_invite","meeting_request","conversation"];
+    if(m.response_allowed===true && inboxChatTypes.indexOf(m.message_type)>=0 && m.sender_country!==ST.player){
+      var inboxChats=(ST&&ST.ai_diplomatic_conversations)||[], inboxChat=null;
+      for(var ic=0;ic<inboxChats.length;ic++) if(inboxChats[ic]&&inboxChats[ic].inbox_message_id===m.id){inboxChat=inboxChats[ic];break;}
+      if(!inboxChat){
+        html += '<div class="inboxFutureNote">می‌توانی پیش از تصمیم نهایی، درباره همین درخواست مستقیماً با کشور فرستنده گفت‌وگو کنی.</div>';
+        html += '<button type="button" class="aiInboxChatStart" data-message-id="'+safeId+'">شروع گفت‌وگوی زنده با '+dashEsc(m.sender_country)+'</button>';
+      }else{
+        if(inboxChat.pending_request_id && !AI_CHAT_POLLING[inboxChat.id]){
+          (function(conversationId){window.setTimeout(function(){pollAiDiplomaticChat(conversationId,150);},0);})(inboxChat.id);
+        }
+        html += '<div class="aiDiplomaticChat" data-chat-id="'+dashEsc(inboxChat.id)+'"><div class="aiDiplomaticChatLog">';
+        var inboxChatMessages=inboxChat.messages||[];
+        for(var im=0;im<inboxChatMessages.length;im++){
+          var inboxMsg=inboxChatMessages[im]||{}, inboxMine=inboxMsg.sender==="player";
+          html += '<div class="aiDiplomaticChatMessage '+(inboxMine?'mine':'theirs')+'"><b>'+dashEsc(inboxMine?'شما':(inboxMsg.country||m.sender_country))+'</b><div>'+dashEsc(inboxMsg.text||'')+'</div></div>';
+        }
+        html += '</div>';
+        if(inboxChat.status==="open"){
+          html += '<div class="aiDiplomaticChatComposer"><textarea class="aiInboxChatInput" data-chat-id="'+dashEsc(inboxChat.id)+'" maxlength="1000" placeholder="پیام دیپلماتیک خود را بنویسید..." '+(inboxChat.pending_request_id?'disabled':'')+'></textarea><button type="button" class="aiInboxChatSend" data-chat-id="'+dashEsc(inboxChat.id)+'" '+(inboxChat.pending_request_id?'disabled':'')+'>ارسال پیام</button></div>';
+          if(inboxChat.pending_request_id) html += '<div class="inboxFutureNote">در انتظار پاسخ کشور مقابل…</div>';
+        }else html += '<div class="inboxFutureNote">این گفت‌وگو بسته شده است.</div>';
+        html += '</div>';
+      }
+    }
     html += '</div></div>';
   }
   list.innerHTML = participationHtml + html;
