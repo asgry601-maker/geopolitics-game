@@ -1487,6 +1487,11 @@ def _refresh_calendar(s):
             event["days_remaining"] = None
             event["cancel_reason"] = ("linked_session_missing" if not linked
                                       else "duplicate_linked_session_id")
+            if linked:
+                for ambiguous_session in s.get("conversation_sessions") or []:
+                    if isinstance(ambiguous_session, dict) and ambiguous_session.get("id") == linked_id:
+                        ambiguous_session["chat_enabled"] = False
+                        ambiguous_session["live_ai_status"] = "locked_until_phase_f"
             continue
         if linked_id and linked_event_counts.get(linked_id, 0) > 1:
             event["status"] = "cancelled"
