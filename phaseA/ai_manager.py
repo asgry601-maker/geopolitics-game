@@ -608,7 +608,12 @@ def dead_letter_snapshot(limit=20):
         return {
             "count": len(_DEAD_LETTERS),
             "max_entries": _DEAD_LETTER_LIMIT,
-            "records": [dict(item) for item in records[:count]],
+                        "records": [
+                dict(item, attempt_history=[
+                    dict(attempt) for attempt in item.get("attempt_history", [])
+                ])
+                for item in records[:count]
+            ],
         }
 
 # Higher values are delivered first within each provider mailbox.
@@ -698,7 +703,6 @@ def _expire_requests_locked(now):
             _finish_current_attempt_locked(request, "retry_scheduled", now, "worker_stalled")
             correlation_id = _uuid.uuid4().hex
             mailbox_item["correlation_id"] = correlation_id
-            _finish_current_attempt_locked(request, "retry_scheduled", now, error)
             mailbox_item["status"] = "pending"
             mailbox_item["created_at"] = now
             mailbox_item["received_at"] = None
@@ -905,6 +909,7 @@ def submit_workflow_response(provider, role, correlation_id, payload):
         if now > request.get("deadline", 0):
             request["status"] = "expired"
             request["updated_at"] = now
+            _finish_current_attempt_locked(request, "expired", now, "request_expired")
             _archive_terminal_request_locked(request, now)
             return False, "request_expired"
         valid, reason = validate_role_payload(provider, role, payload)
@@ -946,6 +951,7 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
                     break
             if mailbox_item is None:
                 return False, "mailbox_message_unavailable"
+            _finish_current_attempt_locked(request, "retry_scheduled", now, error)
             mailbox_item["status"] = "pending"
             mailbox_item["created_at"] = now
             correlation_id = _uuid.uuid4().hex
