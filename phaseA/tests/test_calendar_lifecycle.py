@@ -423,6 +423,8 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
             "meeting_status": "confirmed", "meeting_date": "2026-12-01",
             "meeting_accepted_by": ["Iran", "France"],
             "calendar_event_id": "CAL-000052",
+            "agreement_proposal_id": "AGR-000052",
+            "agreement_status": "pending",
         }
         old_event = {
             "id": "CAL-000052", "linked_session_id": session["id"],
