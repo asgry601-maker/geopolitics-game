@@ -67,7 +67,8 @@ sys.path.insert(0, ENGINE_DIR)
 import geopolitics as G  # noqa: E402  (پس از اضافه شدن مسیر)
 import ai_manager as AI_MANAGER  # noqa: E402  (مدیر مرکزی هوش مصنوعی)
 import ai_context_adapter as AI_CONTEXT_ADAPTER  # noqa: E402
-import ai_event_dispatcher as AI_EVENT_DISPATCHER  # noqa: E402
+import ai_event_dispatcher as AI_EVENT_DISPATCHER
+import ai_scope_guard as AI_SCOPE_GUARD  # noqa: E402
 
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
@@ -369,6 +370,12 @@ def api_chat(s, body):
         return dict(ok=False, error="بازی\u200cای ساخته نشده.")
     if who not in s["world"] and G.find_name(s, who) is None:
         return dict(ok=False, error="کشور نامعلوم: " + who)
+    # چت زنده فقط برای موضوعات داخل همین بازی است؛ درخواست‌های بیرون از بازی
+    # پیش از هرگونه بررسی کلید یا ارسال به ارائه‌دهنده متوقف می‌شوند.
+    scope_ok, scope_reason = AI_SCOPE_GUARD.check_player_message(
+        text, {"game_active": True, "player_country": who})
+    if not scope_ok:
+        return dict(ok=False, error="این چت فقط برای موضوعات مربوط به بازی طراحی شده است.")
     cfg = read_ai_key()
     if not cfg or not cfg.get("key"):
         return dict(ok=True, online=False,
