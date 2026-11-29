@@ -3815,6 +3815,129 @@ function startGame(confirmed) {
 }
 
 /* ---------- نوار بالا ---------- */
+
+/* ---------- پنل وضعیت ارائه‌دهندگان هوش مصنوعی ---------- */
+var AI_PROVIDER_LABELS = {
+  openai: "OpenAI · پایش کیفیت",
+  gemini: "Gemini · نمای کلی وضعیت",
+  deepseek: "DeepSeek · دیپلماسی و گفت‌وگو"
+};
+var AI_PROVIDER_BUSY = {};
+
+function aiProviderStatusLabel(status) {
+  var labels = {
+    online: "متصل",
+    configured_not_tested: "تنظیم شده · آزمایش نشده",
+    not_configured: "کلید تنظیم نشده",
+    degraded: "اتصال ناپایدار",
+    error: "دارای خطا"
+  };
+  return labels[status] || "وضعیت نامشخص";
+}
+
+function aiProviderCredentialLabel(source) {
+  var labels = { environment: "منبع تنظیمات: متغیر محیطی", local_file: "منبع تنظیمات: فایل محلی", none: "منبع تنظیمات: موجود نیست" };
+  return labels[source] || "منبع تنظیمات: نامشخص";
+}
+
+function renderAIProviderCards(data) {
+  var host = el("aiManagerProviders");
+  if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+  var providers = ["openai", "gemini", "deepseek"];
+  var states = (data && data.providers) || {};
+  var configs = (data && data.adapter_configuration) || {};
+  var roles = (data && data.provider_roles) || {};
+  var i, name, state, config, card, title, badge, meta, roleText, errorText, actions, testBtn;
+  for (i = 0; i < providers.length; i++) {
+    name = providers[i];
+    state = states[name] || {};
+    config = configs[name] || {};
+    card = document.createElement("div");
+    card.className = "aiManagerCard";
+    title = document.createElement("strong");
+    title.textContent = AI_PROVIDER_LABELS[name];
+    card.appendChild(title);
+    badge = document.createElement("span");
+    badge.className = "aiManagerState" + (state.status === "online" ? " online" : ((state.status === "error" || state.status === "degraded") ? " error" : ""));
+    badge.textContent = aiProviderStatusLabel(state.status || (config.configured ? "configured_not_tested" : "not_configured"));
+    card.appendChild(badge);
+    meta = document.createElement("div");
+    meta.className = "aiManagerMeta";
+    roleText = (roles[name] || []).join("، ");
+    meta.textContent = aiProviderCredentialLabel(config.credential_source) +
+      (roleText ? "\nنقش‌ها: " + roleText : "") +
+      (state.last_latency_ms != null ? "\nآخرین زمان پاسخ: " + state.last_latency_ms + " ms" : "") +
+      (state.consecutive_failures ? "\nتعداد خطاهای پیاپی: " + state.consecutive_failures : "");
+    card.appendChild(meta);
+    if (state.last_error) {
+      errorText = document.createElement("div");
+      errorText.className = "aiManagerMeta";
+      errorText.style.color = "#ffb2b2";
+      errorText.textContent = "آخرین خطا: " + String(state.last_error).slice(0, 120);
+      card.appendChild(errorText);
+    }
+    actions = document.createElement("div");
+    actions.className = "aiManagerActions";
+    testBtn = document.createElement("button");
+    testBtn.type = "button";
+    testBtn.textContent = AI_PROVIDER_BUSY[name] ? "در حال آزمایش…" : "آزمایش اتصال";
+    testBtn.disabled = !!AI_PROVIDER_BUSY[name] || !config.configured;
+    testBtn.setAttribute("data-ai-provider", name);
+    testBtn.onclick = function () { testAIProvider(this.getAttribute("data-ai-provider"), this); };
+    actions.appendChild(testBtn);
+    card.appendChild(actions);
+    host.appendChild(card);
+  }
+}
+
+function refreshAIProviderStatus() {
+  var note = el("aiManagerNote");
+  if (note) note.textContent = "در حال دریافت وضعیت اتصال…";
+  getJSON("api/ai/health", function (data) {
+    renderAIProviderCards(data);
+    if (note) note.textContent = "وضعیت از سرور محلی خوانده شد. هیچ کلید یا اطلاعات محرمانه‌ای در این پنل نمایش داده نمی‌شود.";
+  }, function (code, response) {
+    if (note) note.textContent = netErrMsg(code, response) + "؛ سرور بازی را بررسی کن.";
+  });
+}
+
+function testAIProvider(provider, button) {
+  if (!provider || AI_PROVIDER_BUSY[provider]) return;
+  AI_PROVIDER_BUSY[provider] = true;
+  if (button) { button.disabled = true; button.textContent = "در حال آزمایش…"; }
+  postJSON("api/ai/test", { provider: provider }, function (result) {
+    AI_PROVIDER_BUSY[provider] = false;
+    refreshAIProviderStatus();
+    flash(result && result.ok ? (AI_PROVIDER_LABELS[provider] + " با موفقیت پاسخ داد؛ زمان پاسخ: " + result.latency_ms + " ms") : "آزمایش اتصال موفق نبود.");
+  }, function (code, response) {
+    AI_PROVIDER_BUSY[provider] = false;
+    var detail = "خطای اتصال (کد " + code + ")";
+    try {
+      var parsed = JSON.parse(response || "{}");
+      if (parsed.error) detail += " · " + String(parsed.error).slice(0, 100);
+    } catch (ignore) {}
+    refreshAIProviderStatus();
+    flash((AI_PROVIDER_LABELS[provider] || provider) + ": " + detail);
+  });
+}
+
+function bindAIManager() {
+  var openBtn = el("btnAIManager"), closeBtn = el("btnAIManagerClose");
+  var refreshBtn = el("btnAIManagerRefresh"), panel = el("aiManagerPanel");
+  if (openBtn && panel) openBtn.onclick = function () {
+    var opening = !panel.className || panel.className.indexOf("open") < 0;
+    panel.className = opening ? "open" : "";
+    openBtn.setAttribute("aria-expanded", opening ? "true" : "false");
+    if (opening) refreshAIProviderStatus();
+  };
+  if (closeBtn && panel) closeBtn.onclick = function () {
+    panel.className = "";
+    if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  };
+  if (refreshBtn) refreshBtn.onclick = refreshAIProviderStatus;
+}
+
 function bindToolbar() {
   /* دکمه شروع مستقل از خطاهای احتمالی اتصال سایر کنترل‌ها */
   var startBtn = el('btnStart');
@@ -3859,6 +3982,7 @@ function bindToolbar() {
   bindEventTalkControls();
   bindEventPanelTabs();
   bindSanctionsUI();
+  bindAIManager();
 
 }
 
