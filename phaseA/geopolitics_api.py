@@ -835,6 +835,19 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(dict(ok=False, error="chat_sync_failed:%s" %
                                 type(exc).__name__), 500)
+        elif path == "api/conversations/chat":
+            query = parse_qs(u.query)
+            conversation_id = (query.get("conversation_id") or [""])[0].strip()
+            state = get_state()
+            if state is None:
+                self._json(dict(ok=False, error="active_game_required"), 404)
+            else:
+                try:
+                    thread = G.get_conversation_messages(
+                        state, conversation_id, state.get("player"))
+                    self._json(dict(ok=True, conversation=thread))
+                except ValueError as exc:
+                    self._json(dict(ok=False, error=str(exc)), 404)
         elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
@@ -986,6 +999,23 @@ class Handler(BaseHTTPRequestHandler):
                 res = run_engine(["init", country])
             self._json(dict(res, state=api_state(get_state(True))))
             return
+        elif path == "api/conversations/chat":
+            if s is None:
+                self._json(dict(ok=False, error="active_game_required"), 404)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    result = G.append_conversation_message(
+                        current, body.get("conversation_id"),
+                        current.get("player"), body.get("message"))
+                    G.save(current)
+                self._json(dict(result, state=api_state(get_state(True))))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="conversation_chat_failed:%s" %
+                                type(exc).__name__), 500)
         elif path == "api/conversations/prepare":
             if s is None:
                 self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
