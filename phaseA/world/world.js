@@ -3940,6 +3940,7 @@ function renderAIWorkflowMonitor(data) {
     row.textContent = (item.recipient || "نامشخص") + " / " +
       (item.recipient_role || "نقش نامشخص") + " — " +
       (statusLabels[item.status] || item.status || "نامشخص") +
+      " · اولویت: " + (item.priority >= 85 ? "زیاد" : (item.priority >= 50 ? "متوسط" : "عادی")) +
       (item.error ? " · " + String(item.error).slice(0, 80) : "");
     list.appendChild(row);
   }
