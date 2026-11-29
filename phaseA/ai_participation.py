@@ -310,6 +310,40 @@ def record_ai_review_decision(state, proposal_id, reviewer_country,
     return dict(ok=True, proposal=dict(proposal))
 
 
+def build_agreement_review_task(state, proposal_id, reviewing_country):
+    """Build an isolated, non-binding review task for one agreement party."""
+    if not isinstance(state, dict) or not _country_exists(state, reviewing_country):
+        raise ValueError("unknown_review_country")
+    proposal = next((item for item in state.get("agreement_proposals", [])
+                     if isinstance(item, dict) and item.get("id") == proposal_id), None)
+    if proposal is None or proposal.get("status") != "pending":
+        raise ValueError("agreement_not_pending")
+    parties = proposal.get("parties") or []
+    if reviewing_country not in parties or reviewing_country == state.get("player"):
+        raise ValueError("invalid_agreement_reviewer")
+    if reviewing_country in proposal.get("accepted_by", []) or reviewing_country in proposal.get("rejected_by", []):
+        raise ValueError("agreement_party_already_decided")
+    country = state.get("world", {}).get(reviewing_country)
+    if not isinstance(country, dict):
+        raise ValueError("review_country_data_unavailable")
+    return {
+        "task": "independent_agreement_review",
+        "proposal_id": str(proposal_id)[:40],
+        "reviewing_country": reviewing_country,
+        "requesting_country": str(proposal.get("initiator") or "")[:80],
+        "parties": [str(item)[:80] for item in parties[:20]],
+        "agreement_kind": proposal.get("kind"),
+        "agreement_type": str(proposal.get("pact_type") or proposal.get("name") or "")[:80],
+        "game_date": _date(state),
+        "reviewing_country_context": {
+            "region": str(country.get("region") or "")[:80],
+            "economy": _safe_number(country.get("eco")),
+            "stability": _safe_number(country.get("stab")),
+        },
+        "decision_options": ["accept", "reject"],
+        "instruction": "Assess only this country independently. Do not infer another party decision. Return a non-binding political recommendation; do not mutate game state or provide operational military details.",
+    }
+
 def build_proactive_diplomacy_task(state, country_name):
     """Build one isolated AI country's optional civilian/political initiative task."""
     if not isinstance(state, dict) or not _country_exists(state, country_name):
