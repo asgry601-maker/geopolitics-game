@@ -227,6 +227,41 @@ def _schedule_pending_meeting_reviews(state, engine):
     return {"queued": len(queued), "meetings": queued}
 
 
+
+def _schedule_due_meeting_chat_turns(state, engine):
+    """Queue one independent reply for each AI participant after a player message."""
+    if not state.get("live_ai_active"):
+        return {"queued": 0, "reason": "live_ai_inactive", "items": []}
+    config = ai_provider_adapters.provider_configuration("deepseek")
+    if not config or not config.get("configured"):
+        return {"queued": 0, "reason": "provider_unconfigured", "items": []}
+    import json
+    player = state.get("player")
+    queued = []
+    for session in state.get("conversation_sessions", []):
+        if not isinstance(session, dict) or session.get("meeting_status") != "due" or not session.get("chat_enabled"):
+            continue
+        messages = session.get("messages") or []
+        if not messages or not isinstance(messages[-1], dict) or messages[-1].get("sender_country") != player:
+            continue
+        message_id = messages[-1].get("id")
+        for country in session.get("participants") or []:
+            if country == player:
+                continue
+            task = ai_participation.build_meeting_chat_task(state, session, country)
+            if ai_manager.find_active_workflow("deepseek", "diplomacy", task):
+                continue
+            ok, result = ai_response_gateway.create_internal_request(
+                "deepseek", "diplomacy", state, engine,
+                task_input=json.dumps(task, ensure_ascii=False, separators=(",", ":")),
+                timeout_seconds=180)
+            if ok:
+                queued.append({"meeting_id": session.get("id"), "country": country,
+                               "message_id": message_id, "request_id": result.get("request_id")})
+    return {"queued": len(queued), "items": queued}
+
+
+
 def run_once(state_loader, engine):
     """Run one scheduling pass; safe to call repeatedly and from tests."""
     try:
@@ -264,6 +299,7 @@ def run_once(state_loader, engine):
                              "error": "dispatch_failed"}
 
     meeting_reviews = _schedule_pending_meeting_reviews(state, engine)
+    meeting_chat = _schedule_due_meeting_chat_turns(state, engine)
 
     proactive = {"queued": 0, "countries": []}
     try:
@@ -282,6 +318,7 @@ def run_once(state_loader, engine):
         },
         "proactive_diplomacy": proactive,
         "meeting_reviews": meeting_reviews,
+        "meeting_chat": meeting_chat,
     }
 
 
