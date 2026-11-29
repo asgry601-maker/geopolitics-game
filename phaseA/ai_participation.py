@@ -377,6 +377,12 @@ def decide_ai_diplomatic_initiative(state, initiative_id, decision):
             item["status"] = "accepted" if decision == "accept" else "declined"
             item["decision"] = decision
             item["decision_date"] = _date(state)
+            for conversation in state.get("ai_diplomatic_conversations", []):
+                if (isinstance(conversation, dict)
+                        and conversation.get("initiative_id") == initiative_id):
+                    conversation["status"] = "closed"
+                    conversation["pending_request_id"] = None
+                    conversation["updated_date"] = _date(state)
             return dict(ok=True, initiative=dict(item))
     raise ValueError("initiative_not_found")
 
