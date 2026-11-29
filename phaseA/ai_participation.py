@@ -7,6 +7,7 @@ combat outcomes, or any operational game subsystem. Python 3.8 compatible.
 """
 from __future__ import unicode_literals
 
+import copy
 import uuid
 
 _STORE_KEY = "conflict_participation_proposals"
@@ -454,7 +455,7 @@ def start_initiative_conversation(state, initiative_id):
     for session in sessions:
         if (isinstance(session, dict)
                 and session.get("initiative_id") == initiative_id):
-            return dict(ok=True, conversation=dict(session), created=False)
+            return dict(ok=True, conversation=copy.deepcopy(session), created=False)
     sequence = int(state.get("ai_diplomatic_conversation_sequence", 0)) + 1
     state["ai_diplomatic_conversation_sequence"] = sequence
     conversation = {
@@ -477,7 +478,7 @@ def start_initiative_conversation(state, initiative_id):
     sessions.append(conversation)
     if len(sessions) > 100:
         del sessions[:-100]
-    return dict(ok=True, conversation=dict(conversation), created=True)
+    return dict(ok=True, conversation=copy.deepcopy(conversation), created=True)
 
 
 def add_player_chat_message(state, conversation_id, message):
@@ -572,7 +573,7 @@ def record_ai_chat_reply(state, conversation_id, request_id, reply):
             item["updated_date"] = _date(state)
             if len(item["messages"]) > _CHAT_LIMIT:
                 del item["messages"][:-_CHAT_LIMIT]
-            return dict(item)
+            return copy.deepcopy(item)
     raise ValueError("conversation_not_found")
 
 
@@ -582,5 +583,5 @@ def public_initiative_conversation(state, conversation_id):
     for item in state.get("ai_diplomatic_conversations", []):
         if (isinstance(item, dict) and item.get("id") == conversation_id
                 and item.get("player_country") == state.get("player")):
-            return dict(item)
+            return copy.deepcopy(item)
     return None
