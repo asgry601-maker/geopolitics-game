@@ -231,5 +231,40 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, payload)
 
 
+    def test_independent_review_task_is_bound_to_one_ai_country(self):
+        first = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        second = ai_participation.create_invitation(
+            self.state, "Iran", "Brazil", origin="player")["proposal"]
+        first_task = ai_participation.build_independent_review_task(
+            self.state, first)
+        second_task = ai_participation.build_independent_review_task(
+            self.state, second)
+        self.assertEqual(first_task["reviewing_country"], "Japan")
+        self.assertEqual(second_task["reviewing_country"], "Brazil")
+        self.assertEqual(first_task["invitation_id"], first["id"])
+        self.assertEqual(second_task["invitation_id"], second["id"])
+        self.assertNotEqual(first_task["reviewing_country"],
+                            second_task["reviewing_country"])
+        self.assertEqual(first_task["decision_options"],
+                         ["accept", "decline", "pending"])
+
+    def test_review_task_rejects_player_as_ai_reviewer(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "France", "Iran", origin="ai")["proposal"]
+        with self.assertRaises(ValueError):
+            ai_participation.build_independent_review_task(
+                self.state, proposal)
+
+    def test_review_task_requires_pending_invitation(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        ai_participation.decide_invitation(
+            self.state, proposal["id"], "Japan", "decline")
+        with self.assertRaises(ValueError):
+            ai_participation.build_independent_review_task(
+                self.state, proposal)
+
+
 if __name__ == "__main__":
     unittest.main()
