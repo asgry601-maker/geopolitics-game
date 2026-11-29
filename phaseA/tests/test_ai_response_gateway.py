@@ -67,9 +67,14 @@ class ScopeGuardTests(unittest.TestCase):
             "request_direction": "player_requests_ai",
             "support_category": "direct_conflict_participation",
             "participation_status": "pending",
+            "participating_countries": ["Russia", "China", "France"],
         }
         self.assertTrue(ai_manager.validate_role_payload(
             "deepseek", "diplomacy", payload)[0])
+        payload["participating_countries"] = {"Russia": "accepted"}
+        self.assertFalse(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+        payload["participating_countries"] = ["Russia", "China", "France"]
         payload["participation_status"] = "launch_attack"
         self.assertFalse(ai_manager.validate_role_payload(
             "deepseek", "diplomacy", payload)[0])
