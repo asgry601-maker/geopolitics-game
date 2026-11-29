@@ -3848,7 +3848,8 @@ function renderAIProviderCards(data) {
   var states = (data && data.providers) || {};
   var configs = (data && data.adapter_configuration) || {};
   var roles = (data && data.provider_roles) || {};
-  var i, name, state, config, card, title, badge, meta, roleText, errorText, actions, testBtn;
+  var circuits = (data && data.provider_circuits) || {};
+  var i, name, state, config, circuit, circuitText, card, title, badge, meta, roleText, errorText, actions, testBtn;
   for (i = 0; i < providers.length; i++) {
     name = providers[i];
     state = states[name] || {};
@@ -3865,10 +3866,21 @@ function renderAIProviderCards(data) {
     meta = document.createElement("div");
     meta.className = "aiManagerMeta";
     roleText = (roles[name] || []).join("، ");
+    circuit = circuits[name] || {};
+    circuitText = "\\nمدار محافظ: " +
+      (circuit.state === "open" ? "موقتاً متوقف" :
+       (circuit.state === "half_open" ? "در حال آزمون بازیابی" : "آماده")) +
+      " · خطاها: " + (circuit.consecutive_failures || 0) +
+      "/" + (circuit.failure_threshold || 3);
+    if (circuit.state === "open") {
+      circuitText += " · تلاش مجدد تا " +
+        (circuit.cooldown_remaining_seconds || 0) + " ثانیه دیگر";
+    }
     meta.textContent = aiProviderCredentialLabel(config.credential_source) +
-      (roleText ? "\nنقش‌ها: " + roleText : "") +
-      (state.last_latency_ms != null ? "\nآخرین زمان پاسخ: " + state.last_latency_ms + " ms" : "") +
-      (state.consecutive_failures ? "\nتعداد خطاهای پیاپی: " + state.consecutive_failures : "");
+      (roleText ? "\\nنقش‌ها: " + roleText : "") +
+      (state.last_latency_ms != null ? "\\nآخرین زمان پاسخ: " + state.last_latency_ms + " ms" : "") +
+      (state.consecutive_failures ? "\\nتعداد خطاهای پیاپی: " + state.consecutive_failures : "") +
+      circuitText;
     card.appendChild(meta);
     if (state.last_error) {
       errorText = document.createElement("div");
