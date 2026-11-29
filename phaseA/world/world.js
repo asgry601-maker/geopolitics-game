@@ -3001,13 +3001,16 @@ function dashSectionHtml(r, isPlayer, tab) {
         var visibilityLabels = {public:'عمومی',normal:'غیرعمومی با پوشش رسانه‌ای',confidential:'محرمانه'};
         var typeLabels = {standard:'عادی',alliance:'اتحاد',pact:'پیمان',diplomacy:'دیپلماسی',ceasefire:'آتش‌بس',trade:'تجارت',other:'سایر'};
         var meetingLeft=session.meeting_date?calendarDaysRemaining(session.meeting_date):null;
-        var meetingStatus=session.meeting_status==='pending_ai_acceptance'?'در انتظار پذیرش کشور مقابل':(session.meeting_status==='pending_player_acceptance'?'در انتظار پاسخ بازیکن':(session.meeting_status==='rejected'?'رد شده':(session.meeting_status==='due'?'موعد فرارسیده':(session.meeting_status==='confirmed'?'تأیید شده':'بدون زمان‌بندی'))));
-        h += '<div class="dashCard"><div class="row"><b>'+dashEsc(session.id || 'نشست')+'</b><span class="badge">'+dashEsc(meetingStatus)+' · چت قفل</span></div>';
+        var meetingStatus=session.meeting_status==='pending_ai_acceptance'?'در انتظار پاسخ کشور مقابل':(session.meeting_status==='pending_player_acceptance'?'در انتظار پاسخ شما':(session.meeting_status==='rejected'?'رد شده':(session.meeting_status==='due'?'موعد نشست فرارسیده':(session.meeting_status==='confirmed'?'تأیید شده':(session.meeting_status==='unscheduled'?'بدون زمان‌بندی':'وضعیت نامشخص')))));
+        var waitingForAI=session.meeting_status==='pending_ai_acceptance';
+        h += '<div class="dashCard"><div class="row"><b>'+dashEsc(session.id || 'نشست')+'</b><span class="badge">پیشنهاد نشست</span></div>';
+        h += '<div class="row"><b>وضعیت پیشنهاد:</b><span class="badge">'+dashEsc(meetingStatus)+'</span></div>';
         h += '<div>موضوع: '+dashEsc(session.topic || 'گفت‌وگوی دیپلماتیک')+'</div>';
         h += '<div>کشورها: '+dashEsc((session.participants || []).join('، '))+'</div>';
         h += '<div class="muted small">نوع: '+dashEsc(typeLabels[session.negotiation_type] || session.negotiation_type || '—')+' · انتشار: '+dashEsc(visibilityLabels[session.visibility_mode] || session.visibility_mode || '—')+' · تاریخ پیشنهادی: '+dashEsc(session.meeting_date || '—')+'</div>';
         if(session.meeting_date && meetingLeft!==null) h += '<div class="muted small">'+(meetingLeft===0?'موعد فرا رسیده':'باقی‌مانده تا نشست: '+meetingLeft+' روز')+'</div>';
-        h += '<div class="muted small">گفت‌وگو تا رسیدن موعد و فعال‌شدن رسمی هوش مصنوعی زنده قفل می‌ماند.</div></div>';
+        if(waitingForAI) h += '<div class="muted small">پاسخ کشور مقابل پس از فعال‌سازی هوش مصنوعی زنده قابل ثبت خواهد بود.</div>';
+        h += '<div class="muted small">وضعیت گفت‌وگو: قفل تا فعال‌سازی هوش مصنوعی زنده و رسیدن موعد نشست.</div></div>';
       }
     }
     if (isPlayer && ST && ST.regime_crisis) {
