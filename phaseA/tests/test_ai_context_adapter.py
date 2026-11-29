@@ -112,6 +112,45 @@ class AIContextAdapterTests(unittest.TestCase):
         self.assertEqual(
             [item["id"] for item in result["public_events"]], ["EV-000001"])
 
+    def test_confidential_conversation_linked_calendar_and_events_stay_private(self):
+        self.state["conversation_sessions"] = [
+            {"id": "CONV-SECRET", "visibility_mode": "confidential"},
+            {"id": "CONV-PUBLIC", "visibility_mode": "public"},
+        ]
+        self.state["calendar_events"].extend([
+            {
+                "id": "CAL-SECRET-LINKED", "category": "meeting",
+                "due_date": "2026-11-07", "status": "scheduled",
+                "linked_session_id": "CONV-SECRET",
+                "details": {"visibility_mode": "confidential"},
+            },
+            {
+                "id": "CAL-PUBLIC-LINKED", "category": "meeting",
+                "due_date": "2026-11-08", "status": "scheduled",
+                "linked_session_id": "CONV-PUBLIC",
+                "details": {"visibility_mode": "public"},
+            },
+            {
+                "id": "CAL-UNKNOWN-LINKED", "category": "meeting",
+                "due_date": "2026-11-09", "status": "scheduled",
+                "linked_session_id": "CONV-MISSING",
+            },
+        ])
+        self.state["game_events"].append({
+            "id": "EV-SECRET-LINKED", "category": "diplomacy",
+            "country": "France", "date": "2026-11-06",
+            "status": "recorded", "severity": 2,
+            "linked_session_id": "CONV-SECRET",
+        })
+
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        calendar_ids = [item["id"] for item in result["upcoming_calendar_events"]]
+        event_ids = [item["id"] for item in result["public_events"]]
+        self.assertIn("CAL-PUBLIC-LINKED", calendar_ids)
+        self.assertNotIn("CAL-SECRET-LINKED", calendar_ids)
+        self.assertNotIn("CAL-UNKNOWN-LINKED", calendar_ids)
+        self.assertNotIn("EV-SECRET-LINKED", event_ids)
+
     def test_does_not_expose_military_or_private_conversation_data(self):
         result = ai_context_adapter.build_public_context(self.state, FakeEngine)
         encoded = repr(result)
