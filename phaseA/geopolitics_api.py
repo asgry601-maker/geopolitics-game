@@ -467,6 +467,7 @@ class Handler(BaseHTTPRequestHandler):
             # فقط فراداده سلامت؛ هیچ کلید، prompt یا پاسخ خامی منتشر نمی‌شود.
             health = AI_MANAGER.health_snapshot()
             health["provider_workers"] = AI_PROVIDER_ADAPTERS.worker_status()
+            health["orchestrator"] = AI_ORCHESTRATOR.status()
             health["adapter_configuration"] = dict(
                 (provider, AI_PROVIDER_ADAPTERS.provider_configuration(provider))
                 for provider in ("openai", "gemini", "deepseek"))
