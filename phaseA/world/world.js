@@ -3997,7 +3997,9 @@ function renderAIWorkflowMonitor(data) {
       (item.recipient_role || "نقش نامشخص") + " — " +
       (statusLabels[item.status] || item.status || "نامشخص") +
       " · اولویت: " + (item.priority >= 85 ? "زیاد" : (item.priority >= 50 ? "متوسط" : "عادی")) +
-      (item.error ? " · " + String(item.error).slice(0, 80) : "");
+      (item.error ? " · " + String(item.error).slice(0, 80) : "") +
+      (item.recovery_action === "manual_resubmit_required"
+        ? " · پس از راه‌اندازی مجدد: ثبت دوباره درخواست لازم است" : "");
     list.appendChild(row);
     var attemptRow = document.createElement("div");
     attemptRow.style.fontSize = "11px";
