@@ -94,6 +94,15 @@ class ScopeGuardTests(unittest.TestCase):
 
 
 class GatewayTests(unittest.TestCase):
+    def setUp(self):
+        # Each test starts with an isolated response inbox. Production queues
+        # intentionally persist between polls; test cases must not inherit them.
+        with ai_response_gateway._LOCK:
+            ai_response_gateway._STAGED.clear()
+            ai_response_gateway._STAGE_ORDER[:] = []
+            for queue in ai_response_gateway._DELIVERY_QUEUES.values():
+                queue[:] = []
+
     def test_player_chat_cannot_use_another_provider_role(self):
         ok, reason = ai_response_gateway.create_player_request(
             "deepseek", "news_chat", "خبرهای بازی چیست؟",
