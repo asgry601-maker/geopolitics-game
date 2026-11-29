@@ -102,7 +102,8 @@ class ProviderAdapterTests(unittest.TestCase):
                 with open(config_path, "w", encoding="utf-8") as handle:
                     json.dump({"provider": "deepseek", "key": "local-test-key",
                                "model": "local-test-model"}, handle)
-                for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"):
+                for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY",
+                             "OPENAI_MODEL", "GEMINI_MODEL", "DEEPSEEK_MODEL"):
                     os.environ.pop(name, None)
                 deepseek = ai_provider_adapters.provider_configuration("deepseek")
                 self.assertTrue(deepseek["configured"])
