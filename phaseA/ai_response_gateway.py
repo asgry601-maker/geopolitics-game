@@ -65,6 +65,65 @@ def create_player_request(recipient, recipient_role, player_message,
         timeout_seconds=timeout_seconds)
 
 
+def _trusted_public_context(state, engine):
+    """Build context only from the server's loaded game state and engine."""
+    if not isinstance(state, dict) or engine is None:
+        return False, "trusted_game_state_required"
+    import ai_context_adapter
+    context = ai_context_adapter.build_public_context(state, engine)
+    if not isinstance(context, dict) or not context:
+        return False, "trusted_context_unavailable"
+    return True, context
+
+
+def create_trusted_player_request(player_message, state, engine,
+                                  timeout_seconds=180):
+    """Create player chat using context derived only from trusted server state."""
+    if not isinstance(state, dict):
+        return False, "trusted_game_state_required"
+    player_country = state.get("player")
+    if not isinstance(player_country, str) or not player_country:
+        return False, "player_country_unavailable"
+    context_ok, public_context = _trusted_public_context(state, engine)
+    if not context_ok:
+        return False, public_context
+    scope_context = dict(public_context)
+    scope_context["game_active"] = True
+    scope_context["player_country"] = player_country
+    return create_player_request(
+        "deepseek", "player_chat", player_message, scope_context,
+        timeout_seconds=timeout_seconds)
+
+
+def create_internal_request(provider, role, state, engine, task_input=None,
+                            timeout_seconds=180):
+    """Create a non-player workflow with server-derived context and role prompt.
+
+    This function is for trusted game subsystems only. It intentionally has no
+    parameter for caller-supplied game_context and cannot create player_chat.
+    """
+    provider = str(provider)
+    role = str(role)
+    if role == "player_chat":
+        return False, "player_chat_requires_player_gateway"
+    assigned = ai_manager.provider_roles().get(provider, ())
+    if role not in assigned:
+        return False, "provider_role_not_assigned"
+    context_ok, public_context = _trusted_public_context(state, engine)
+    if not context_ok:
+        return False, public_context
+    import ai_prompt_builder
+    prompt_ok, prompt = ai_prompt_builder.build_prompt(
+        provider, role, task_input, public_context)
+    if not prompt_ok:
+        ai_manager.record_event("ai_prompt_build_rejected", detail=prompt)
+        return False, prompt
+    payload = {"scope": "game_only", "prompt": prompt}
+    return ai_manager.create_workflow_request(
+        "game_engine", "game_runtime", provider, role, payload,
+        timeout_seconds=timeout_seconds)
+
+
 def _prune_staged_locked(now):
     expired = []
     for request_id, item in list(_STAGED.items()):
