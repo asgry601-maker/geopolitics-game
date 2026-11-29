@@ -128,6 +128,22 @@ class WorkflowLifecycleTests(unittest.TestCase):
             {"reply": "late response"})
         self.assertEqual(late, (False, "request_not_found"))
 
+    def test_abandoned_received_message_is_requeued(self):
+        request = self.create_request(timeout=300)
+        delivered = ai_manager.poll_messages("deepseek", limit=1)
+        self.assertEqual(len(delivered), 1)
+        with ai_manager._LOCK:
+            message = next(item for item in ai_manager._MESSAGES
+                           if item["id"] == request["mailbox_message_id"])
+            message["received_at"] = (
+                time.time() - ai_manager._PROCESSING_LEASE_SECONDS - 1)
+        recovered = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(recovered["status"], "queued")
+        self.assertEqual(recovered["retry_count"], 1)
+        message = next(item for item in ai_manager._MESSAGES
+                       if item["id"] == request["mailbox_message_id"])
+        self.assertEqual(message["status"], "pending")
+
     def test_stalled_request_after_retry_limit_is_closed(self):
         request = self.create_request(timeout=300)
         self.assertTrue(ai_manager.mark_workflow_processing(
