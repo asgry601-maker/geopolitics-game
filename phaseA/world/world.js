@@ -3931,6 +3931,8 @@ function renderAIWorkflowMonitor(data) {
     saturation,
     "ظرفیت کشورها/ارائه‌دهندگان: " + (providerParts.join(" · ") || "در دسترس نیست"),
     "رد به علت ظرفیت: کلی " + (capacity.rejected_global || 0) + " · ارائه‌دهنده " + (capacity.rejected_provider || 0),
+    "بازیابی درخواست‌های متوقف‌شده: " + (capacity.stalled_recoveries || 0) +
+      " · مهلت هر پردازش: " + (capacity.processing_lease_seconds || 90) + " ثانیه",
     "در صف: " + (counts.queued || 0) + " · در حال پردازش: " + (counts.processing || 0),
     "تکمیل‌شده: " + (counts.completed || 0) + " · ناموفق: " + (counts.failed || 0) + " · منقضی: " + (counts.expired || 0),
     "کارگرها — OpenAI: " + (workers.openai ? "فعال" : "متوقف") +
