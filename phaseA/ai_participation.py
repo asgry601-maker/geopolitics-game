@@ -106,6 +106,13 @@ def decide_invitation(state, proposal_id, actor_country, decision):
     proposal["decision_by"] = actor_country
     proposal["decision_date"] = _date(state)
     proposal["updated_date"] = _date(state)
+    for conversation in state.get("ai_diplomatic_conversations", []):
+        if (isinstance(conversation, dict)
+                and conversation.get("conversation_type") == "conflict_proposal"
+                and conversation.get("proposal_id") == proposal_id):
+            conversation["status"] = "closed"
+            conversation["pending_request_id"] = None
+            conversation["updated_date"] = _date(state)
     # Important: this records a political position only. It does not alter
     # state["at_war"], alliances, units, or any combat/operational subsystem.
     return dict(ok=True, proposal=dict(proposal))
