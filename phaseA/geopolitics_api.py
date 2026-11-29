@@ -532,6 +532,63 @@ class Handler(BaseHTTPRequestHandler):
                                 error="chat_request_not_completed"), 200)
         elif path == "api/ai/context/status":
             self._json(dict(ok=True, context=AI_MANAGER.shared_context_snapshot()))
+        elif path == "api/conflict-participation/invitations":
+            # فقط پیشنهادهای تأییدشده از مسیر DeepSeek/diplomacy بررسی می‌شوند.
+            # پاسخ‌های عادی دیپلماسی برای مصرف‌کننده خودشان دست‌نخورده می‌مانند.
+            state = get_state()
+            if state is None:
+                self._json(dict(ok=False, error="active_game_required"), 404)
+                return
+            try:
+                candidates = AI_RESPONSE_GATEWAY.pending_diplomacy_participation_responses(20)
+                created = []
+                ignored = 0
+                with _lock:
+                    current = G.load()
+                    for staged in candidates:
+                        request_id = staged.get("request_id")
+                        workflow = AI_MANAGER.get_workflow_request(request_id)
+                        identity_ok = (
+                            isinstance(workflow, dict)
+                            and workflow.get("request_id") == request_id
+                            and workflow.get("sender") == "game_engine"
+                            and workflow.get("sender_role") == "game_runtime"
+                            and workflow.get("recipient") == "deepseek"
+                            and workflow.get("recipient_role") == "diplomacy"
+                            and workflow.get("status") == "completed"
+                            and staged.get("provider") == "deepseek"
+                            and staged.get("role") == "diplomacy"
+                        )
+                        if not identity_ok:
+                            AI_MANAGER.record_event(
+                                "ai_participation_response_rejected",
+                                provider="deepseek", detail="workflow_identity_mismatch")
+                            AI_RESPONSE_GATEWAY.mark_staged_response_delivered(
+                                request_id, "diplomacy_ui")
+                            ignored += 1
+                            continue
+                        try:
+                            result = AI_PARTICIPATION.create_ai_invitation_from_diplomacy(
+                                current, staged.get("content"))
+                            created.append(result.get("proposal"))
+                        except ValueError as exc:
+                            AI_MANAGER.record_event(
+                                "ai_participation_response_ignored",
+                                provider="deepseek", detail=str(exc))
+                            ignored += 1
+                        # Save before marking delivery, so a transient save failure
+                        # leaves the staged response available for a later retry.
+                        G.save(current)
+                        AI_RESPONSE_GATEWAY.mark_staged_response_delivered(
+                            request_id, "diplomacy_ui")
+                refreshed = get_state(True)
+                self._json(dict(
+                    ok=True, created=created, ignored=ignored,
+                    invitations=AI_PARTICIPATION.public_snapshot(refreshed, 100),
+                    state=api_state(refreshed)))
+            except Exception as exc:
+                self._json(dict(ok=False, error="invitation_sync_failed:%s" %
+                                type(exc).__name__), 500)
         elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
