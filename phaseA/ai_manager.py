@@ -335,10 +335,12 @@ _ROLE_PAYLOAD_RULES = {
                     "support_category", "participation_status",
                     "participating_countries", "invitation_id",
                     "reviewing_country", "participation_decision",
-                    "decision_summary", "initiating_country", "no_offer",
-                    "reply", "conversation_id", "proposal_id", "agreement_decision"),
+                    "decision_summary", "initiating_country", "meeting_id",
+                    "meeting_decision", "no_offer",
+                    "reply", "conversation_id", "proposal_id", "meeting_id", "meeting_decision", "agreement_decision"),
         "participation_decision": ("accept", "decline", "pending"),
         "agreement_decision": ("accept", "reject"),
+        "meeting_decision": ("accept", "reject"),
         "response_position": ("supportive", "neutral", "opposed", "pending"),
         "request_direction": ("player_requests_ai", "ai_requests_player",
                               "ai_offers_player", "player_offers_ai"),
@@ -1172,6 +1174,7 @@ def workflow_snapshot(limit=50):
 
 _RECOVERY_TASKS = (
     "independent_diplomatic_review",
+    "independent_meeting_review",
     "proactive_diplomatic_initiative",
     "initiative_chat_turn",
     "inbox_message_chat_turn",
@@ -1181,7 +1184,7 @@ _SAFE_METADATA_TASKS = _RECOVERY_TASKS + ("public_event_reaction",)
 _RECOVERY_METADATA_KEYS = (
     "task", "invitation_id", "reviewing_country", "requesting_country",
     "initiating_country", "counterpart", "conversation_id", "initiative_id",
-    "inbox_message_id", "message_type", "proposal_id", "game_date",
+    "inbox_message_id", "message_type", "proposal_id", "meeting_id", "game_date",
     "event_id", "target_role",
 )
 
