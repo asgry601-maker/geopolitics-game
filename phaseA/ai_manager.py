@@ -471,7 +471,8 @@ def role_contracts():
             "list_fields": list(rule.get("list_fields", ())),
             "informational_only": True,
         }
-        for field in ("severity", "overall_status", "response_position", "category"):
+        for field in ("severity", "overall_status", "response_position", "category",
+                      "request_direction", "support_category", "participation_status"):
             if field in rule:
                 result[role][field + "_values"] = list(rule[field])
     return result
