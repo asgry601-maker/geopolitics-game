@@ -3448,7 +3448,7 @@ function bindParticipationInboxButtons(list) {
   for(var j=0;j<sends.length;j++) sends[j].onclick=function(){
     var btn=this,id=btn.getAttribute("data-chat-id");
     var input=list.querySelector('.aiDiplomaticChatInput[data-chat-id="'+id+'"]');
-    var message=input?input.value.replace(/^\\s+|\\s+$/g,""):"";
+    var message=input?input.value.replace(/^\s+|\s+$/g,""):"";
     if(!message){flash("اول پیام خودت را بنویس.");return;}
     btn.disabled=true;
     postJSON("api/diplomatic-initiatives/chat",{action:"send_conflict_proposal",conversation_id:id,message:message},function(res){
