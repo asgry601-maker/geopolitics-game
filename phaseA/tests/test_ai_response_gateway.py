@@ -630,5 +630,68 @@ class GatewayTests(unittest.TestCase):
             ai_response_gateway.pending_diplomacy_participation_responses(), [])
 
 
+    def test_independent_country_reviews_receive_isolated_prompts_and_results(self):
+        class DummyEngine(object):
+            REGIONS = ["West", "East"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {
+                "Iran": {"eco": 100, "stab": 70, "money": 50, "region": "West"},
+                "Japan": {"eco": 91, "stab": 62, "money": 40, "region": "East"},
+                "Brazil": {"eco": 73, "stab": 81, "money": 30, "region": "West"},
+            },
+            "at_war": ["Iran", "France"],
+        }
+        japan = ai_participation.create_invitation(
+            state, "Iran", "Japan", origin="player")["proposal"]
+        brazil = ai_participation.create_invitation(
+            state, "Iran", "Brazil", origin="player")["proposal"]
+        tasks = [
+            ai_participation.build_independent_review_task(state, japan),
+            ai_participation.build_independent_review_task(state, brazil),
+        ]
+        requests = []
+        for task in tasks:
+            ok, request = ai_response_gateway.create_internal_request(
+                "deepseek", "diplomacy", state, DummyEngine(),
+                task_input=json.dumps(task, ensure_ascii=False))
+            self.assertTrue(ok)
+            requests.append(request)
+
+        messages = ai_manager.poll_messages("deepseek", 30)
+        prompts = {}
+        for request in requests:
+            queued = next(item for item in messages
+                          if item.get("correlation_id") == request["correlation_id"])
+            prompt = queued["content"]["request"]["prompt"]
+            payload = json.loads(prompt["messages"][1]["content"])
+            task_data = json.loads(payload["untrusted_task_input"])
+            prompts[task_data["reviewing_country"]] = task_data
+            self.assertEqual(payload["game_context"], {})
+        self.assertEqual(set(prompts), set(("Japan", "Brazil")))
+        self.assertEqual(prompts["Japan"]["reviewing_country_context"]["economy"], 91)
+        self.assertEqual(prompts["Brazil"]["reviewing_country_context"]["economy"], 73)
+        self.assertNotIn("reviewing_country_context",
+                         prompts["Japan"].get("other_country_context", {}))
+
+        # Completing one country's workflow must not alter the other invitation.
+        ai_participation.record_ai_review_decision(
+            state, japan["id"], "Japan", "accept",
+            "Japan's independent political position.", requesting_country="Iran")
+        records = dict((item["id"], item)
+                       for item in state["conflict_participation_proposals"])
+        self.assertEqual(records[japan["id"]]["status"], "accepted")
+        self.assertEqual(records[brazil["id"]]["status"], "pending")
+        self.assertEqual(records[brazil["id"]].get("decision_by"), None)
+        self.assertEqual(state["at_war"], ["Iran", "France"])
+
+
 if __name__ == "__main__":
     unittest.main()
