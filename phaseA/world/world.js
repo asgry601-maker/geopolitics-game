@@ -3040,7 +3040,17 @@ function dashSectionHtml(r, isPlayer, tab) {
           var agreementStatusLabels = {pending:'پیشنهاد پیمان/اتحاد در انتظار پاسخ',accepted:'پیمان/اتحاد پذیرفته شده',rejected:'پیشنهاد پیمان/اتحاد رد شده',cancelled:'پیشنهاد پیمان/اتحاد لغو شده',completed:'توافق تکمیل شده'};
           h += '<div class="muted small">وضعیت توافق مرتبط: '+dashEsc(agreementStatusLabels[session.agreement_status] || session.agreement_status || 'نامشخص')+' · شناسه: '+dashEsc(session.agreement_proposal_id)+'</div>';
         }
-        h += '<div class="muted small">وضعیت گفت‌وگو: قفل تا فعال‌سازی هوش مصنوعی زنده و رسیدن موعد نشست.</div></div>';
+        h += '<div class="muted small">وضعیت گفت‌وگو: قفل تا فعال‌سازی هوش مصنوعی زنده و رسیدن موعد نشست.</div>';
+        if (session.meeting_status === 'confirmed' || session.meeting_status === 'due') {
+          h += '<div class="meetingManageBox" style="margin-top:8px;padding-top:8px;border-top:1px solid #31445e">';
+          h += '<label class="muted small">تاریخ جدید نشست <input type="date" data-meeting-date-for="'+dashEsc(session.id||'')+'" min="'+dashEsc(calendarNextDate())+'" value="'+dashEsc(session.meeting_date||'')+'" style="max-width:170px"></label> ';
+          h += '<button type="button" class="dashActionBtn" data-meeting-reschedule="'+dashEsc(session.id||'')+'">تغییر تاریخ</button>';
+          h += '</div>';
+        }
+        if (session.meeting_status !== 'cancelled' && session.meeting_status !== 'rejected') {
+          h += '<div style="margin-top:6px"><button type="button" class="dashActionBtn" data-meeting-cancel="'+dashEsc(session.id||'')+'">لغو نشست</button></div>';
+        }
+        h += '</div>';
       }
     }
     if (isPlayer && ST) {
@@ -3109,6 +3119,62 @@ function dashSelectTab(id) {
   DASH_TAB = id;
   if (LAST_COUNTRY_R) renderCountryPanel(LAST_COUNTRY_R);
 }
+
+function bindTribuneMeetingControls(box) {
+  if (!box) return;
+  var rescheduleButtons = box.querySelectorAll('[data-meeting-reschedule]');
+  var cancelButtons = box.querySelectorAll('[data-meeting-cancel]');
+  var i;
+  for (i = 0; i < rescheduleButtons.length; i++) rescheduleButtons[i].onclick = function () {
+    var id = this.getAttribute('data-meeting-reschedule');
+    var input = box.querySelector('[data-meeting-date-for="' + id.replace(/"/g, '') + '"]');
+    var date = input ? input.value : '';
+    if (!id || !date || date < calendarNextDate()) {
+      flash('تاریخ جدید باید از فردای روز فعلی بازی به بعد باشد.');
+      return;
+    }
+    var button = this;
+    button.disabled = true;
+    postJSON('api/conversations/meeting/reschedule', {
+      conversation_id: id,
+      meeting_date: date
+    }, function (result) {
+      if (!result || !result.ok) {
+        button.disabled = false;
+        flash((result && result.error) || 'تغییر تاریخ نشست انجام نشد.');
+        return;
+      }
+      loadState(function () {
+        if (LAST_COUNTRY_R) renderCountryPanel(LAST_COUNTRY_R);
+        flash('تاریخ نشست تغییر کرد؛ پذیرش دوباره همه طرف‌های دیگر لازم است.');
+      });
+    }, function (code, response) {
+      button.disabled = false;
+      flash(netErrMsg(code, response) + ' — تاریخ نشست تغییر نکرد.');
+    });
+  };
+  for (i = 0; i < cancelButtons.length; i++) cancelButtons[i].onclick = function () {
+    var id = this.getAttribute('data-meeting-cancel');
+    if (!id || !window.confirm('نشست لغو شود؟ توافق یا پیمان مرتبط به‌صورت مستقل حفظ می‌شود.')) return;
+    var button = this;
+    button.disabled = true;
+    postJSON('api/conversations/meeting/cancel', { conversation_id: id }, function (result) {
+      if (!result || !result.ok) {
+        button.disabled = false;
+        flash((result && result.error) || 'لغو نشست انجام نشد.');
+        return;
+      }
+      loadState(function () {
+        if (LAST_COUNTRY_R) renderCountryPanel(LAST_COUNTRY_R);
+        flash('نشست و موعد تقویمی آن لغو شد؛ توافق مرتبط حفظ شده است.');
+      });
+    }, function (code, response) {
+      button.disabled = false;
+      flash(netErrMsg(code, response) + ' — نشست لغو نشد.');
+    });
+  };
+}
+
 function renderCountryPanel(r) {
   LAST_COUNTRY_R = r;
   var box = el('countryInfo');
@@ -3134,6 +3200,7 @@ function renderCountryPanel(r) {
   for (var b=0;b<btns.length;b++) btns[b].onclick = (function(id){return function(){dashSelectTab(id);};})(btns[b].getAttribute('data-dash-tab'));
   provAfterPanel();
   bindPoliticalChangeForm(r);
+  if (DASH_TAB === 'tribune' && isPlayer) bindTribuneMeetingControls(box);
   if (DASH_TAB === 'pacts') bindPactActions();
   if (DASH_TAB === 'pacts') bindAllianceActions();
   if (DASH_TAB === 'diplomacy' && isPlayer) bindDiplomacyActions();
