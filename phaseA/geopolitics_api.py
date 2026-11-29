@@ -635,6 +635,52 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self._json(dict(ok=False, error="invitation_sync_failed:%s" %
                                 type(exc).__name__), 500)
+        elif path == "api/diplomatic-initiatives/chat":
+            query = parse_qs(u.query)
+            conversation_id = (query.get("conversation_id") or [""])[0].strip()
+            if not conversation_id or len(conversation_id) > 80:
+                self._json(dict(ok=False, error="conversation_id_required"), 400)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    conversation = AI_PARTICIPATION.public_initiative_conversation(
+                        current, conversation_id)
+                    if conversation is None:
+                        self._json(dict(ok=False, error="conversation_not_found"), 404)
+                        return
+                    request_id = conversation.get("pending_request_id")
+                    staged = AI_RESPONSE_GATEWAY.get_staged_response(request_id) if request_id else None
+                    if staged is not None:
+                        workflow = AI_MANAGER.get_workflow_request(request_id)
+                        content = staged.get("content") or {}
+                        metadata = (workflow or {}).get("task_metadata") or {}
+                        if (not isinstance(workflow, dict)
+                                or workflow.get("recipient") != "deepseek"
+                                or workflow.get("recipient_role") != "diplomacy"
+                                or workflow.get("status") != "completed"
+                                or metadata.get("task") != "initiative_chat_turn"
+                                or metadata.get("conversation_id") != conversation_id
+                                or content.get("conversation_id") != conversation_id):
+                            raise ValueError("chat_workflow_identity_mismatch")
+                        updated = AI_PARTICIPATION.record_ai_chat_reply(
+                            current, conversation_id, request_id, content.get("reply"))
+                        G.save(current)
+                        AI_RESPONSE_GATEWAY.mark_staged_response_delivered(
+                            request_id, "diplomacy_ui")
+                        conversation = updated
+                    elif request_id:
+                        workflow = AI_MANAGER.get_workflow_request(request_id)
+                        if isinstance(workflow, dict) and workflow.get("status") in (
+                                "failed", "expired", "rejected"):
+                            conversation["pending_request_id"] = None
+                            G.save(current)
+                self._json(dict(ok=True, conversation=conversation))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 409)
+            except Exception as exc:
+                self._json(dict(ok=False, error="chat_sync_failed:%s" %
+                                type(exc).__name__), 500)
         elif path == "api/state":
             self._json(api_state(get_state()))
         elif path == "api/events/catalog":
@@ -1057,6 +1103,47 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
                 self._json(dict(ok=False, error="خطا در ثبت درخواست دیپلماتیک: %s" % exc), 500)
+        elif path == "api/diplomatic-initiatives/chat":
+            if s is None:
+                self._json(dict(ok=False, error="active_game_required"), 404)
+                return
+            config = AI_PROVIDER_ADAPTERS.provider_configuration("deepseek")
+            if not config or not config.get("configured"):
+                self._json(dict(ok=False, error="deepseek_not_configured"), 503)
+                return
+            try:
+                action = body.get("action")
+                with _lock:
+                    current = G.load()
+                    if action == "start":
+                        result = AI_PARTICIPATION.start_initiative_conversation(
+                            current, body.get("initiative_id"))
+                        G.save(current)
+                        self._json(dict(result, state=api_state(get_state(True))))
+                        return
+                    if action != "send":
+                        raise ValueError("invalid_chat_action")
+                    task = AI_PARTICIPATION.add_player_chat_message(
+                        current, body.get("conversation_id"), body.get("message"))
+                    ok, workflow = AI_RESPONSE_GATEWAY.create_internal_request(
+                        "deepseek", "diplomacy", current, G,
+                        task_input=json.dumps(task, ensure_ascii=False,
+                                              separators=(",", ":")),
+                        timeout_seconds=180)
+                    if not ok:
+                        raise ValueError("chat_request_rejected:%s" % workflow)
+                    conversation = AI_PARTICIPATION.set_chat_pending_request(
+                        current, body.get("conversation_id"),
+                        workflow.get("request_id"))
+                    G.save(current)
+                self._json(dict(ok=True, status="queued",
+                                request_id=workflow.get("request_id"),
+                                conversation=conversation))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="chat_send_failed:%s" %
+                                type(exc).__name__), 500)
         elif path == "api/diplomatic-initiatives/decision":
             if s is None:
                 self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
