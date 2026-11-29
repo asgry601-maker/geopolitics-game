@@ -2395,6 +2395,28 @@ function agreementSessionMatches(conversationId, parties) {
   return true;
 }
 
+/* نمایش تصمیم مستقل هر عضو؛ داده‌های قدیمی نیز با accepted_by/rejected_by پشتیبانی می‌شوند. */
+function agreementPartyStatusHtml(proposal) {
+  var parties = proposal && proposal.parties ? proposal.parties : [];
+  var accepted = proposal && proposal.accepted_by ? proposal.accepted_by : [];
+  var rejected = proposal && proposal.rejected_by ? proposal.rejected_by : [];
+  var decisions = proposal && proposal.party_decisions ? proposal.party_decisions : {};
+  var h = '<div class="muted small" style="margin-top:6px">وضعیت پاسخ هر کشور:</div>';
+  var i, country, decision, status;
+  if (!parties.length) return h + '<div class="muted small">اطلاعات اعضا ثبت نشده است.</div>';
+  h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">';
+  for (i = 0; i < parties.length; i++) {
+    country = parties[i];
+    decision = decisions && decisions[country] ? decisions[country].decision : '';
+    if (country === proposal.initiator) status = 'پیشنهاددهنده';
+    else if (decision === 'reject' || rejected.indexOf(country) >= 0) status = 'رد کرده';
+    else if (decision === 'accept' || accepted.indexOf(country) >= 0) status = 'پذیرفته';
+    else status = 'در انتظار پاسخ';
+    h += '<span class="badge" style="white-space:normal">' + dashEsc(country) + ' · ' + status + '</span>';
+  }
+  return h + '</div>';
+}
+
 /* ---------- پیمان‌های فعال: نمایش از داده پایدار موتور ---------- */
 function pactTypeLabel(type) {
   var labels = {
@@ -2437,6 +2459,7 @@ function pactPanelHtml(countryName, canManage) {
     var acceptedPact = rec.accepted_by || [];
     h += '<div class="dashCard"><b>'+(incomingPact?'پیشنهاد پیمان دریافتی':'پیشنهاد پیمان ارسالی')+' · '+dashEsc(pactTypeLabel(rec.pact_type))+'</b>';
     h += '<div>طرف‌ها: '+dashEsc((rec.parties || []).join('، '))+'</div>';
+    h += agreementPartyStatusHtml(rec);
     h += '<div>پذیرفته‌اند: '+dashEsc(acceptedPact.join('، ') || 'هنوز مشخص نیست')+'</div>';
     if(rec.conversation_id) h += '<div class="muted small">نشست مرتبط: '+dashEsc(rec.conversation_id)+'</div>';
     if(incomingPact && acceptedPact.indexOf(ST.player)<0) {
@@ -3038,6 +3061,7 @@ function dashSectionHtml(r, isPlayer, tab) {
         if(agreement.conversation_id) for(var asi=0;asi<agreementSessions.length;asi++) if(agreementSessions[asi]&&agreementSessions[asi].id===agreement.conversation_id){linkedAgreementSession=agreementSessions[asi];break;}
         h += '<div class="dashCard"><div class="row"><b>'+dashEsc(agreementKind)+' · '+dashEsc(agreement.name||agreement.pact_type||agreement.id||'پیشنهاد')+'</b><span class="badge">'+dashEsc(agreementStatus)+'</span></div>';
         h += '<div>طرف‌ها: '+dashEsc((agreement.parties||[]).join('، ')||'—')+'</div>';
+        h += agreementPartyStatusHtml(agreement);
         h += '<div class="muted small">ثبت: '+dashEsc(agreement.created_date||'—')+' · آخرین تغییر: '+dashEsc(agreement.updated_date||agreement.created_date||'—')+'</div>';
         if((agreement.accepted_by||[]).length) h += '<div class="muted small">پذیرفته‌اند: '+dashEsc(agreement.accepted_by.join('، '))+'</div>';
         if((agreement.rejected_by||[]).length) h += '<div class="muted small">رد کرده‌اند: '+dashEsc(agreement.rejected_by.join('، '))+'</div>';
