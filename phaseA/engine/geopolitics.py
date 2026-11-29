@@ -1615,6 +1615,12 @@ def decide_conversation_meeting(s, conversation_id, decision, actor_country=None
     else:
         raise ValueError("این پیشنهاد نشست دیگر در انتظار پاسخ نیست.")
     party_decisions = session.setdefault("meeting_party_decisions", {})
+    prior_decision = party_decisions.get(actor) if isinstance(party_decisions, dict) else None
+    if isinstance(prior_decision, dict):
+        if prior_decision.get("decision") == decision:
+            return dict(ok=True, duplicate=True, confirmed=session.get("meeting_status") == "confirmed",
+                        session=session, calendar_event=None)
+        raise ValueError("این کشور قبلاً پاسخ نهایی خود را درباره نشست ثبت کرده است.")
     party_decisions[actor] = {
         "decision": decision,
         "date": s.get("game_date", ""),
