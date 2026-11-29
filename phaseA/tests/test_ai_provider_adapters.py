@@ -1,0 +1,110 @@
+# -*- coding: utf-8 -*-
+"""Offline tests for provider request mapping and response extraction."""
+from __future__ import unicode_literals
+
+import json
+import os
+import unittest
+
+import ai_provider_adapters
+
+
+class ProviderAdapterTests(unittest.TestCase):
+    def setUp(self):
+        self.old_env = dict(os.environ)
+        os.environ["OPENAI_API_KEY"] = "test-openai-key"
+        os.environ["GEMINI_API_KEY"] = "test-gemini-key"
+        os.environ["DEEPSEEK_API_KEY"] = "test-deepseek-key"
+        os.environ["OPENAI_MODEL"] = "test-openai-model"
+        os.environ["GEMINI_MODEL"] = "test-gemini-model"
+        os.environ["DEEPSEEK_MODEL"] = "test-deepseek-model"
+
+    def tearDown(self):
+        for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY",
+                    "OPENAI_MODEL", "GEMINI_MODEL", "DEEPSEEK_MODEL"):
+            os.environ.pop(key, None)
+        os.environ.update(self.old_env)
+
+    def payload(self):
+        return {
+            "scope": "game_only",
+            "prompt": {
+                "messages": [
+                    {"role": "system", "content": "fixed system instruction"},
+                    {"role": "user", "content": "{\"game_context\":{}}"},
+                ]
+            },
+        }
+
+    def test_provider_request_mappings(self):
+        for provider in ("openai", "gemini", "deepseek"):
+            url, headers, body = ai_provider_adapters.build_provider_http_request(
+                provider, self.payload())
+            parsed = json.loads(body.decode("utf-8"))
+            self.assertIn("https://", url)
+            self.assertEqual(headers["Content-Type"], "application/json")
+            self.assertNotIn("test-", url)
+            if provider == "openai":
+                self.assertEqual(headers["Authorization"], "Bearer test-openai-key")
+                self.assertEqual(parsed["instructions"], "fixed system instruction")
+                self.assertEqual(parsed["input"], "{\"game_context\":{}}")
+            elif provider == "gemini":
+                self.assertEqual(headers["x-goog-api-key"], "test-gemini-key")
+                self.assertEqual(parsed["systemInstruction"]["parts"][0]["text"],
+                                 "fixed system instruction")
+            else:
+                self.assertEqual(headers["Authorization"], "Bearer test-deepseek-key")
+                self.assertEqual(parsed["messages"][0]["role"], "system")
+                self.assertEqual(parsed["response_format"]["type"], "json_object")
+
+    def test_extract_openai_responses_text(self):
+        data = {"output": [{
+            "type": "message",
+            "content": [{"type": "output_text", "text": "{\"reply\":\"ok\"}"}],
+        }]}
+        self.assertEqual(
+            ai_provider_adapters.extract_provider_payload("openai", data),
+            {"reply": "ok"})
+
+    def test_extract_gemini_text(self):
+        data = {"candidates": [{
+            "content": {"parts": [{"text": "{\"headline\":\"خبر\","
+                                   "\"summary\":\"خلاصه\","
+                                   "\"category\":\"economy\"}"}]}
+        }]}
+        self.assertEqual(
+            ai_provider_adapters.extract_provider_payload("gemini", data)["category"],
+            "economy")
+
+    def test_extract_deepseek_text(self):
+        data = {"choices": [{
+            "message": {"content": "{\"reply\":\"ok\"}"}
+        }]}
+        self.assertEqual(
+            ai_provider_adapters.extract_provider_payload("deepseek", data),
+            {"reply": "ok"})
+
+    def test_invalid_prompt_scope_is_rejected(self):
+        invalid = {"scope": "other", "prompt": self.payload()["prompt"]}
+        with self.assertRaises(ai_provider_adapters.ProviderCallError):
+            ai_provider_adapters.build_provider_http_request("deepseek", invalid)
+
+    def test_provider_output_must_be_json_object(self):
+        with self.assertRaises(ai_provider_adapters.ProviderCallError):
+            ai_provider_adapters.extract_provider_payload(
+                "deepseek", {"choices": [{"message": {"content": "plain text"}}]})
+
+    def test_call_provider_uses_injected_transport(self):
+        def fake_transport(url, headers, encoded, timeout):
+            body = json.loads(encoded.decode("utf-8"))
+            self.assertIn("model", body)
+            return {"choices": [{"message": {"content": "{\"reply\":\"ok\"}"}}]}
+
+        payload, latency = ai_provider_adapters.call_provider(
+            "deepseek", self.payload(), transport=fake_transport)
+        self.assertEqual(payload, {"reply": "ok"})
+        self.assertGreaterEqual(latency, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
