@@ -861,5 +861,33 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             ai_participation.build_agreement_review_task(
                 self.state, "AGR-000041", "France")
 
+    def test_meeting_review_task_is_bound_to_one_undecided_ai_party(self):
+        session = {
+            "id": "CONV-000123", "participants": ["Iran", "France", "Japan"],
+            "meeting_status": "pending_ai_acceptance",
+            "meeting_party_decisions": {"Iran": {"decision": "accept"}},
+            "topic": "Civilian trade discussion", "meeting_date": "2026-12-10",
+            "negotiation_type": "trade", "visibility_mode": "confidential",
+        }
+        self.state["conversation_sessions"] = [session]
+        self.state["world"]["France"] = {
+            "region": "West", "eco": 90, "stab": 70,
+        }
+        task = ai_participation.build_meeting_review_task(
+            self.state, session, "France")
+        self.assertEqual(task["task"], "independent_meeting_review")
+        self.assertEqual(task["meeting_id"], "CONV-000123")
+        self.assertEqual(task["reviewing_country"], "France")
+        self.assertEqual(task["requesting_country"], "Iran")
+        self.assertEqual(task["decision_options"], ["accept", "reject"])
+        self.assertEqual(task["reviewing_country_context"]["economy"], 90)
+        with self.assertRaises(ValueError):
+            ai_participation.build_meeting_review_task(
+                self.state, session, "Iran")
+        session["meeting_party_decisions"]["France"] = {"decision": "accept"}
+        with self.assertRaises(ValueError):
+            ai_participation.build_meeting_review_task(
+                self.state, session, "France")
+
 if __name__ == "__main__":
     unittest.main()
