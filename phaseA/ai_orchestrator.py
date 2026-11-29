@@ -104,7 +104,7 @@ def run_once(state_loader, engine):
     if deepseek_config and deepseek_config.get("configured"):
         try:
             public_events = ai_response_gateway.dispatch_pending_public_events(
-                state, engine, limit=20)
+                state, engine, limit=1)
         except Exception:
             ai_manager.record_event("ai_orchestrator_event_dispatch_failed",
                                     provider="deepseek")
