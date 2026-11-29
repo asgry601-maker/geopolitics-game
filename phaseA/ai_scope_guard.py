@@ -12,8 +12,12 @@ import re
 GAME_ONLY_SYSTEM_INSTRUCTION = (
     "You are an in-game assistant for this geopolitics strategy simulation. "
     "Answer ONLY questions about this game, its current world state, its "
-    "countries, diplomacy, economy, civilian trade, calendar, infrastructure, "
+    "countries, diplomacy, peace talks, ceasefires, non-aggression agreements, "
+    "high-level security policy, economy, civilian trade, calendar, infrastructure, "
     "technology, news, game rules, interface, and the game's development. "
+    "Do not provide weapon information, attack planning, targeting, combat tactics, "
+    "deployments, military logistics or operational military guidance. Security "
+    "topics are limited to diplomacy, peace, de-escalation and broad policy. "
     "Do not answer unrelated real-world requests, including recipes, general "
     "schoolwork, entertainment recommendations, personal advice, or general "
     "how-to questions. If the player asks for something outside the game, "
@@ -36,9 +40,11 @@ _OFF_TOPIC_RE = tuple(re.compile(pattern, re.IGNORECASE) for pattern in _OFF_TOP
 _GAME_TERMS = (
     "بازی", "کشور", "دیپلماسی", "مذاکره", "اقتصاد", "بودجه", "تجارت",
     "پیمان", "تحریم", "تقویم", "رویداد", "فناوری", "زیرساخت", "خبر",
+    "امنیت", "آتش‌بس", "آتش بس", "صلح", "عدم تعرض", "کاهش تنش", "مذاکرات امنیتی",
     "نقشه", "استان", "دولت", "بازار", "تولید", "بندر", "کشتی تجاری",
     "game", "country", "diplomacy", "economy", "budget", "trade", "pact",
     "sanction", "calendar", "event", "technology", "infrastructure", "map",
+    "security dialogue", "ceasefire", "peace talks", "non-aggression", "de-escalation",
     "province", "government", "market", "production", "civilian ship",
 )
 
