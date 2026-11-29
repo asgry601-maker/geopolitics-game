@@ -1059,6 +1059,31 @@ def find_active_workflow(provider, role, task_metadata):
 
 
 
+def find_workflow_by_identity(provider, role, task_metadata):
+    """Find any retained workflow for a stable public-event identity.
+
+    Unlike find_active_workflow, this also returns completed records so a
+    replayed game event after restart cannot be queued a second time.
+    """
+    safe = _safe_recovery_task_metadata(task_metadata)
+    if (safe.get("task") != "public_event_reaction"
+            or not safe.get("event_id") or not safe.get("target_role")):
+        return None
+    with _LOCK:
+        matches = [
+            request for request in _REQUESTS.values()
+            if request.get("recipient") == str(provider)
+            and request.get("recipient_role") == str(role)
+            and request.get("task_metadata", {}).get("task") == "public_event_reaction"
+            and request.get("task_metadata", {}).get("event_id") == safe.get("event_id")
+            and request.get("task_metadata", {}).get("target_role") == safe.get("target_role")
+        ]
+        if not matches:
+            return None
+        matches.sort(key=lambda item: item.get("created_at", 0), reverse=True)
+        return _copy_workflow_request(matches[0])
+
+
 def finish_restart_recovery(request_id, action, replacement_request_id=None):
     """Close a claimed recovery with safe status metadata only."""
     if action not in ("recovered", "recovery_not_applicable", "recovery_failed"):
@@ -1151,10 +1176,12 @@ _RECOVERY_TASKS = (
     "inbox_message_chat_turn",
     "conflict_proposal_chat_turn",
 )
+_SAFE_METADATA_TASKS = _RECOVERY_TASKS + ("public_event_reaction",)
 _RECOVERY_METADATA_KEYS = (
     "task", "invitation_id", "reviewing_country", "requesting_country",
     "initiating_country", "counterpart", "conversation_id", "initiative_id",
     "inbox_message_id", "message_type", "proposal_id", "game_date",
+    "event_id", "target_role",
 )
 
 
@@ -1167,7 +1194,7 @@ def _safe_recovery_task_metadata(metadata):
         value = metadata.get(key)
         if not isinstance(value, str) or not value or len(value) > 120:
             continue
-        if key == "task" and value not in _RECOVERY_TASKS:
+        if key == "task" and value not in _SAFE_METADATA_TASKS:
             continue
         safe[key] = value
     return safe
