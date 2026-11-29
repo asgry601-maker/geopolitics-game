@@ -260,7 +260,9 @@ def run_once(state_loader, engine):
             public_events = {"queued": 0, "rejected": 0, "items": [],
                              "error": "dispatch_failed"}
 
-    meeting_reviews = _schedule_pending_meeting_reviews(state, engine)\n\n    proactive = {"queued": 0, "countries": []}
+    meeting_reviews = _schedule_pending_meeting_reviews(state, engine)
+
+    proactive = {"queued": 0, "countries": []}
     try:
         proactive = _schedule_proactive_diplomacy(state, engine, day)
     except Exception:
