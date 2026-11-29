@@ -3478,7 +3478,7 @@ function pollAiDiplomaticChat(conversationId, attempts) {
     var conv=res.conversation||{};
     if(conv.pending_request_id && attempts>0){window.setTimeout(function(){pollAiDiplomaticChat(conversationId,attempts-1);},1400);return;}
     loadState(function(){setInboxOpen(true);});
-    if(!conv.pending_request_id) flash("پاسخ کشور مقابل دریافت شد.");
+    if(!conv.pending_request_id) flash(conv.last_error?"پاسخ هوش مصنوعی دریافت نشد؛ می‌توانی دوباره پیام بفرستی.":"پاسخ کشور مقابل دریافت شد.");
   },function(){if(attempts>0)window.setTimeout(function(){pollAiDiplomaticChat(conversationId,attempts-1);},1800);});
 }
 function bindAiDiplomaticChatButtons(list) {
