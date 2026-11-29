@@ -758,6 +758,10 @@ _CONTEXT_FIELDS_BY_ROLE = {
         "game_clock", "public_country_summaries", "public_events",
         "economy_summary", "active_diplomatic_topics", "upcoming_calendar_events",
     ),
+    "player_chat": (
+        "game_clock", "public_country_summaries", "economy_summary",
+        "active_diplomatic_topics", "public_events", "upcoming_calendar_events",
+    ),
 }
 
 _CONTEXT_ALLOWED_FIELDS = set(
