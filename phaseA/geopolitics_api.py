@@ -576,7 +576,8 @@ class Handler(BaseHTTPRequestHandler):
                                     content.get("invitation_id"),
                                     content.get("reviewing_country"),
                                     content.get("participation_decision"),
-                                    content.get("decision_summary", ""))
+                                    content.get("decision_summary", ""),
+                                    requesting_country=content.get("counterpart"))
                                 created.append(result.get("proposal"))
                                 AI_MANAGER.record_event(
                                     "ai_country_review_recorded",
