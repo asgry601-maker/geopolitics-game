@@ -334,3 +334,51 @@ def delivery_snapshot():
             }
             for consumer, queue in _DELIVERY_QUEUES.items()
         }
+
+
+def pending_diplomacy_participation_responses(limit=10):
+    """Read-only peek at queued DeepSeek diplomacy participation proposals."""
+    try:
+        count = max(1, min(int(limit), 30))
+    except (TypeError, ValueError):
+        count = 10
+    now = time.time()
+    result = []
+    with _LOCK:
+        _prune_staged_locked(now)
+        for request_id in list(_STAGE_ORDER):
+            item = _STAGED.get(request_id)
+            if not isinstance(item, dict):
+                continue
+            if (item.get("provider") != "deepseek"
+                    or item.get("role") != "diplomacy"
+                    or item.get("consumer") != "diplomacy_ui"
+                    or item.get("status") != "staged"
+                    or item.get("delivery_status") != "queued"):
+                continue
+            content = item.get("content")
+            if (not isinstance(content, dict)
+                    or content.get("support_category")
+                    != "direct_conflict_participation"):
+                continue
+            result.append(copy.deepcopy(item))
+            if len(result) >= count:
+                break
+    return result
+
+
+def mark_staged_response_delivered(request_id, consumer):
+    """Mark one previously peeked response delivered after durable handling."""
+    now = time.time()
+    with _LOCK:
+        _prune_staged_locked(now)
+        item = _STAGED.get(str(request_id))
+        if item is None:
+            return False, "staged_response_not_found"
+        if item.get("consumer") != str(consumer):
+            return False, "consumer_mismatch"
+        if item.get("delivery_status") != "queued":
+            return False, "response_not_queued"
+        item["delivery_status"] = "delivered"
+        item["delivered_at"] = now
+        return True, copy.deepcopy(item)
