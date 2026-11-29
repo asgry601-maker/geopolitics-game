@@ -388,3 +388,105 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertTrue(replay["duplicate"])
         self.assertEqual(proposal["status"], "accepted")
         self.assertEqual(len(state["pact_records"]), 1)
+
+    def test_agreement_sync_skips_cancelled_and_ambiguous_calendar_events(self):
+        session = {
+            "id": "CONV-000050", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "calendar_event_id": "CAL-000050",
+        }
+        cancelled = {
+            "id": "CAL-000050", "linked_session_id": session["id"],
+            "status": "cancelled", "agreement_status": "stale",
+        }
+        active_duplicate = {
+            "id": "CAL-000051", "linked_session_id": session["id"],
+            "status": "scheduled", "agreement_status": "stale",
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "world": {"Iran": {}, "France": {}},
+            "conversation_sessions": [session],
+            "calendar_events": [cancelled, active_duplicate],
+            "agreement_sequence": 50, "agreement_proposals": [],
+            "agreement_history": [],
+        }
+        created = geopolitics.submit_agreement_proposal(
+            state, "pact", ["Iran", "France"], conversation_id=session["id"])
+        proposal = created["proposal"]
+        self.assertEqual(session["agreement_status"], "pending")
+        self.assertEqual(cancelled["agreement_status"], "stale")
+        self.assertEqual(active_duplicate["agreement_status"], "stale")
+
+    def test_rescheduled_meeting_keeps_agreement_and_links_only_new_event(self):
+        session = {
+            "id": "CONV-000052", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "meeting_date": "2026-12-01",
+            "meeting_accepted_by": ["Iran", "France"],
+            "calendar_event_id": "CAL-000052",
+        }
+        old_event = {
+            "id": "CAL-000052", "linked_session_id": session["id"],
+            "due_date": "2026-12-01", "status": "scheduled",
+        }
+        proposal = {
+            "id": "AGR-000052", "kind": "pact", "pact_type": "trade",
+            "parties": ["Iran", "France"], "initiator": "Iran",
+            "status": "pending", "accepted_by": ["Iran"], "rejected_by": [],
+            "conversation_id": session["id"], "updated_date": "2026-11-29",
+            "terms": {},
+        }
+        state = {
+            "player": "Iran", "game_date": "2026-11-29",
+            "conversation_sessions": [session], "calendar_events": [old_event],
+            "agreement_proposals": [proposal], "agreement_history": [],
+        }
+        geopolitics.reschedule_conversation_meeting(
+            state, session["id"], "2026-12-05", actor_country="Iran")
+        self.assertEqual(session["agreement_proposal_id"], proposal["id"])
+        self.assertEqual(session["agreement_status"], "pending")
+        self.assertEqual(old_event["status"], "cancelled")
+        self.assertNotIn("agreement_proposal_id", old_event)
+
+        geopolitics._refresh_calendar(state)
+        self.assertEqual(session["meeting_status"], "pending_ai_acceptance")
+        self.assertFalse(session["chat_enabled"])
+
+        session["meeting_status"] = "confirmed"
+        session["meeting_accepted_by"] = ["Iran", "France"]
+        new_event = geopolitics.register_calendar_item(
+            state, "نشست جدید", "2026-12-05", category="meeting",
+            linked_session_id=session["id"], participants=session["participants"])
+        session["calendar_event_id"] = new_event["id"]
+        geopolitics._sync_agreement_calendar_link(state, proposal)
+        self.assertEqual(new_event["agreement_proposal_id"], proposal["id"])
+        self.assertEqual(new_event["agreement_status"], "pending")
+        self.assertNotIn("agreement_proposal_id", old_event)
+        self.assertEqual(session["meeting_status"], "confirmed")
+        self.assertFalse(session.get("chat_enabled", False))
+
+    def test_calendar_refresh_mirrors_agreement_without_activating_meeting(self):
+        session = {
+            "id": "CONV-000053", "participants": ["Iran", "France"],
+            "meeting_status": "confirmed", "calendar_event_id": "CAL-000053",
+            "chat_enabled": False, "live_ai_status": "locked_until_phase_f",
+        }
+        event = {
+            "id": "CAL-000053", "linked_session_id": session["id"],
+            "due_date": "2026-12-10", "status": "scheduled",
+        }
+        proposal = {
+            "id": "AGR-000053", "conversation_id": session["id"],
+            "status": "accepted", "updated_date": "2026-11-30",
+        }
+        state = {
+            "game_date": "2026-11-30", "live_ai_active": False,
+            "conversation_sessions": [session], "calendar_events": [event],
+            "agreement_proposals": [proposal],
+        }
+        geopolitics._refresh_calendar(state)
+        self.assertEqual(session["agreement_status"], "accepted")
+        self.assertEqual(event["agreement_status"], "accepted")
+        self.assertEqual(session["meeting_status"], "confirmed")
+        self.assertFalse(session["chat_enabled"])
+        self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
+
