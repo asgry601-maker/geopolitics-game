@@ -275,6 +275,109 @@ def record_ai_review_decision(state, proposal_id, reviewer_country,
     return dict(ok=True, proposal=dict(proposal))
 
 
+def build_proactive_diplomacy_task(state, country_name):
+    """Build one isolated AI country's optional civilian/political initiative task."""
+    if not isinstance(state, dict) or not _country_exists(state, country_name):
+        raise ValueError("unknown_initiative_country")
+    if country_name == state.get("player"):
+        raise ValueError("player_is_not_ai_initiator")
+    country = state.get("world", {}).get(country_name)
+    if not isinstance(country, dict):
+        raise ValueError("initiative_country_data_unavailable")
+    player = state.get("player")
+    if not _country_exists(state, player):
+        raise ValueError("invalid_player_country")
+    return {
+        "task": "proactive_diplomatic_initiative",
+        "initiating_country": country_name,
+        "counterpart": player,
+        "game_date": _date(state),
+        "country_context": {
+            "region": str(country.get("region") or "")[:80],
+            "economy": _safe_number(country.get("eco")),
+            "stability": _safe_number(country.get("stab")),
+        },
+        "allowed_initiative_types": [
+            "political_support", "mediation", "humanitarian_support",
+            "civilian_economic_support"
+        ],
+        "instruction": (
+            "Independently decide whether your country has a credible reason "
+            "to make one optional, high-level diplomatic offer to the player "
+            "country. Consider only this country's supplied context and public "
+            "game facts. Do not infer another country's position. If no useful "
+            "offer exists, return no_offer=true. Never propose military action, "
+            "weapons, combat, targeting, deployment or operational logistics. "
+            "An offer is only a proposal and requires explicit player review."
+        ),
+    }
+
+
+def create_ai_diplomatic_initiative(state, payload):
+    """Store a validated non-binding political/civilian offer from one AI country."""
+    if not isinstance(state, dict) or not isinstance(payload, dict):
+        raise ValueError("invalid_initiative_payload")
+    if payload.get("no_offer") is True:
+        return dict(ok=True, no_offer=True)
+    initiator = payload.get("initiating_country")
+    counterpart = payload.get("counterpart")
+    kind = payload.get("support_category")
+    allowed = ("political_support", "mediation",
+               "humanitarian_support", "civilian_economic_support")
+    if not _country_exists(state, initiator) or initiator == state.get("player"):
+        raise ValueError("invalid_initiative_initiator")
+    if counterpart != state.get("player"):
+        raise ValueError("initiative_counterpart_mismatch")
+    if kind not in allowed:
+        raise ValueError("initiative_type_not_allowed")
+    topic = payload.get("topic")
+    summary = payload.get("proposal_summary")
+    if not isinstance(topic, str) or not topic.strip() or len(topic) > 160:
+        raise ValueError("invalid_initiative_topic")
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 700:
+        raise ValueError("invalid_initiative_summary")
+    records = state.setdefault("ai_diplomatic_initiatives", [])
+    if not isinstance(records, list):
+        records = []
+        state["ai_diplomatic_initiatives"] = records
+    for item in records:
+        if (isinstance(item, dict) and item.get("initiator") == initiator
+                and item.get("topic") == topic
+                and item.get("status") == "pending"):
+            raise ValueError("duplicate_pending_initiative")
+    sequence = int(state.get("ai_diplomatic_initiative_sequence", 0)) + 1
+    state["ai_diplomatic_initiative_sequence"] = sequence
+    item = {
+        "id": "adi-%06d-%s" % (sequence, uuid.uuid4().hex[:8]),
+        "initiator": initiator,
+        "recipient": counterpart,
+        "kind": kind,
+        "topic": topic.strip(),
+        "summary": summary.strip(),
+        "status": "pending",
+        "created_date": _date(state),
+        "decision": None,
+    }
+    records.append(item)
+    if len(records) > 100:
+        del records[:-100]
+    return dict(ok=True, initiative=dict(item))
+
+
+def public_initiatives_snapshot(state, limit=50):
+    if not isinstance(state, dict):
+        return []
+    records = state.get("ai_diplomatic_initiatives")
+    if not isinstance(records, list):
+        return []
+    try:
+        count = max(0, min(int(limit), 100))
+    except (TypeError, ValueError):
+        count = 50
+    return [dict(item) for item in records[-count:]
+            if isinstance(item, dict)] if count else []
+
+
 def _safe_number(value):
     try:
         number = float(value)
