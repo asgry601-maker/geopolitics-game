@@ -439,6 +439,32 @@ class WorkflowLifecycleTests(unittest.TestCase):
         finally:
             ai_manager.configure_persistence(old_path, load=False)
 
+    def test_restart_recovery_requires_resubmission_without_saved_payload(self):
+        old_path = ai_manager._PERSISTENCE_PATH
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                request = self.create_request(timeout=300)
+                with ai_manager._LOCK:
+                    stored = ai_manager._REQUESTS[request["request_id"]]
+                    stored["status"] = "queued"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                    ai_manager._MESSAGES.clear()
+                ai_manager.configure_persistence(path, load=True)
+                restored = ai_manager.get_workflow_request(request["request_id"])
+                self.assertEqual(restored["status"], "failed")
+                self.assertEqual(restored["error"], "server_restarted")
+                self.assertEqual(restored["recovery_action"], "manual_resubmit_required")
+                self.assertEqual(restored["recovery_reason"], "task_payload_not_persisted")
+                public = ai_manager.workflow_snapshot(limit=1)["requests"][0]
+                self.assertEqual(public["recovery_action"], "manual_resubmit_required")
+                self.assertEqual(ai_manager.mailbox_snapshot()["counts"]["pending"], 0)
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
     def test_corrupt_persistence_file_fails_safely(self):
         old_path = ai_manager._PERSISTENCE_PATH
         try:
