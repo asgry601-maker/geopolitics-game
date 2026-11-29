@@ -48,6 +48,38 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertFalse(session["chat_enabled"])
         self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
 
+    def test_orphaned_linked_calendar_event_is_cancelled(self):
+        event = {
+            "id": "CAL-000099", "linked_session_id": "CONV-MISSING",
+            "due_date": "2026-11-30", "status": "scheduled", "days_remaining": 1,
+        }
+        state = {
+            "game_date": "2026-11-29", "live_ai_active": True,
+            "conversation_sessions": [], "calendar_events": [event],
+        }
+        geopolitics._refresh_calendar(state)
+        self.assertEqual(event["status"], "cancelled")
+        self.assertIsNone(event["days_remaining"])
+        self.assertEqual(event["cancel_reason"], "linked_session_missing")
+
+    def test_invalid_calendar_date_does_not_activate_linked_chat(self):
+        session = {
+            "id": "CONV-000098", "meeting_status": "confirmed",
+            "chat_enabled": True, "live_ai_status": "ready",
+        }
+        event = {
+            "id": "CAL-000098", "linked_session_id": session["id"],
+            "due_date": "2026-11-31", "status": "scheduled", "days_remaining": 1,
+        }
+        state = {
+            "game_date": "2026-11-29", "live_ai_active": True,
+            "conversation_sessions": [session], "calendar_events": [event],
+        }
+        geopolitics._refresh_calendar(state)
+        self.assertEqual(event["status"], "invalid")
+        self.assertFalse(session["chat_enabled"])
+        self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
+
     def test_confirmed_meeting_becomes_due_on_calendar_date(self):
         session = {
             "id": "CONV-000003", "meeting_status": "confirmed",
