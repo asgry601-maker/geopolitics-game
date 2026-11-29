@@ -495,6 +495,66 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertIsNone(ai_participation.public_initiative_conversation(
             self.state, conversation["id"]))
 
+    def test_inbox_request_can_start_private_chat_and_build_diplomacy_task(self):
+        from ai_participation import start_inbox_message_conversation, add_inbox_chat_message
+        self.state["inbox_messages"] = [{
+            "id": "MSG-000001", "sender_country": "Japan",
+            "message_type": "treaty_offer", "title": "Civilian trade proposal",
+            "body": "Japan proposes talks on civilian trade.",
+            "response_allowed": True, "status": "unread",
+        }]
+        started = start_inbox_message_conversation(self.state, "MSG-000001")
+        self.assertTrue(started["created"])
+        repeated = start_inbox_message_conversation(self.state, "MSG-000001")
+        self.assertFalse(repeated["created"])
+        self.assertEqual(started["conversation"]["id"], repeated["conversation"]["id"])
+        task = add_inbox_chat_message(
+            self.state, started["conversation"]["id"],
+            "Can we discuss peaceful trade terms?")
+        self.assertEqual(task["task"], "inbox_message_chat_turn")
+        self.assertEqual(task["initiating_country"], "Japan")
+        self.assertEqual(task["message_type"], "treaty_offer")
+        self.assertIn("Do not provide military", task["instruction"])
+
+    def test_inbox_chat_rejects_non_replyable_or_wrong_player_messages(self):
+        from ai_participation import start_inbox_message_conversation, add_inbox_chat_message
+        self.state["inbox_messages"] = [{
+            "id": "MSG-000002", "sender_country": "Brazil",
+            "message_type": "message", "title": "News",
+            "body": "A general news item.", "response_allowed": False,
+        }]
+        with self.assertRaises(ValueError):
+            start_inbox_message_conversation(self.state, "MSG-000002")
+        self.state["inbox_messages"][0]["response_allowed"] = True
+        self.state["inbox_messages"][0]["message_type"] = "request"
+        conv = start_inbox_message_conversation(self.state, "MSG-000002")["conversation"]
+        self.state["player"] = "France"
+        with self.assertRaises(ValueError):
+            add_inbox_chat_message(
+                self.state, conv["id"], "A reply from the wrong player.")
+
+    def test_inbox_chat_and_initiative_chat_are_isolated(self):
+        from ai_participation import start_inbox_message_conversation
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        initiative_chat = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        self.state["inbox_messages"] = [{
+            "id": "MSG-000003", "sender_country": "Brazil",
+            "message_type": "meeting_request", "title": "Peaceful meeting",
+            "body": "Brazil invites Iran to a diplomatic meeting.",
+            "response_allowed": True,
+        }]
+        inbox_chat = start_inbox_message_conversation(
+            self.state, "MSG-000003")["conversation"]
+        self.assertNotEqual(initiative_chat["id"], inbox_chat["id"])
+        self.assertEqual(inbox_chat["ai_country"], "Brazil")
+        self.assertEqual(initiative_chat["ai_country"], "Japan")
+
     def test_chat_pending_request_requires_current_player_and_pending_offer(self):
         offer = ai_participation.create_ai_diplomatic_initiative(
             self.state, {
