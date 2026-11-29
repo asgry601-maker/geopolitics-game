@@ -662,6 +662,9 @@ class Handler(BaseHTTPRequestHandler):
                                 or workflow.get("status") != "completed"
                                 or metadata.get("task") != "initiative_chat_turn"
                                 or metadata.get("conversation_id") != conversation_id
+                                or metadata.get("initiating_country") != conversation.get("ai_country")
+                                or metadata.get("counterpart") != conversation.get("player_country")
+                                or metadata.get("initiative_id") != conversation.get("initiative_id")
                                 or content.get("conversation_id") != conversation_id):
                             raise ValueError("chat_workflow_identity_mismatch")
                         updated = AI_PARTICIPATION.record_ai_chat_reply(
