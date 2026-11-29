@@ -499,6 +499,15 @@ class Handler(BaseHTTPRequestHandler):
             limit = max(0, min(100, limit))
             # فقط فراداده چرخه درخواست؛ متن درخواست و پاسخ نمایش داده نمی‌شود.
             self._json(dict(ok=True, workflow=AI_MANAGER.workflow_snapshot(limit)))
+        elif path == "api/ai/dead-letters":
+            query = parse_qs(u.query)
+            try:
+                limit = int((query.get("limit") or ["20"])[0])
+            except (TypeError, ValueError):
+                limit = 20
+            limit = max(0, min(50, limit))
+            # فقط فراداده مجاز خطا؛ بدون prompt، پاسخ خام یا اطلاعات اعتبارنامه.
+            self._json(dict(ok=True, dead_letters=AI_MANAGER.dead_letter_snapshot(limit)))
         elif path == "api/ai/context":
             query = parse_qs(u.query)
             provider = (query.get("provider") or [""])[0]
