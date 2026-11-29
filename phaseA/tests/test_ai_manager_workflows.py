@@ -305,6 +305,52 @@ class WorkflowLifecycleTests(unittest.TestCase):
             ai_manager._DEAD_LETTERS = old_archive
             ai_manager._DEAD_LETTER_LIMIT = old_limit
 
+
+    def test_attempt_history_tracks_each_retry_until_terminal_failure(self):
+        request = self.create_request(timeout=300)
+        for attempt in range(3):
+            self.assertTrue(ai_manager.mark_workflow_processing(
+                "deepseek", request["request_id"])[0])
+            retryable = attempt < 2
+            self.assertEqual(ai_manager.fail_workflow_request(
+                "deepseek", request["request_id"], "network_timeout",
+                retryable=retryable), (True, None))
+        archive = ai_manager.dead_letter_snapshot()["records"][0]
+        history = archive["attempt_history"]
+        self.assertEqual([item["attempt"] for item in history], [1, 2, 3])
+        self.assertEqual([item["outcome"] for item in history],
+                         ["retry_scheduled", "retry_scheduled", "failed"])
+        self.assertTrue(all(item["started_at"] for item in history))
+        self.assertTrue(all(item["finished_at"] for item in history))
+        self.assertEqual([item["error_code"] for item in history],
+                         ["network_timeout"] * 3)
+
+    def test_successful_attempt_history_is_in_workflow_snapshot(self):
+        request = self.create_request()
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        self.assertTrue(ai_manager.submit_workflow_response(
+            "deepseek", "player_chat", request["correlation_id"],
+            {"reply": "ok"})[0])
+        snapshot = ai_manager.workflow_snapshot(limit=1)
+        history = snapshot["requests"][0]["attempt_history"]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["outcome"], "succeeded")
+        self.assertIsNotNone(history[0]["started_at"])
+        self.assertIsNotNone(history[0]["finished_at"])
+
+    def test_attempt_history_is_defensive_and_contains_no_raw_error(self):
+        request = self.create_request()
+        secret = "secret-provider-payload"
+        ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], secret, retryable=False)
+        snapshot = ai_manager.dead_letter_snapshot()
+        snapshot["records"][0]["attempt_history"][0]["outcome"] = "changed"
+        fresh = ai_manager.dead_letter_snapshot()["records"][0]
+        self.assertEqual(fresh["attempt_history"][0]["outcome"], "failed")
+        self.assertNotIn(secret, repr(fresh["attempt_history"]))
+        self.assertEqual(fresh["attempt_history"][0]["error_code"], "provider_error")
+
     def test_expiry_rejects_undelivered_mailbox_item(self):
         request = self.create_request()
         with ai_manager._LOCK:
