@@ -1758,9 +1758,14 @@ function calendarDaysRemaining(dateText) {
   if (!dateText || !ST || !ST.game_date) return null;
   var a=String(ST.game_date).split('-'), b=String(dateText).split('-');
   if (a.length!==3 || b.length!==3) return null;
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(ST.game_date)) ||
+      !/^\\d{4}-\\d{2}-\\d{2}$/.test(String(dateText))) return null;
   var current=Date.UTC(Number(a[0]),Number(a[1])-1,Number(a[2]));
   var due=Date.UTC(Number(b[0]),Number(b[1])-1,Number(b[2]));
   if (!isFinite(current) || !isFinite(due)) return null;
+  var currentCheck=new Date(current), dueCheck=new Date(due);
+  if (currentCheck.getUTCFullYear()!==Number(a[0]) || currentCheck.getUTCMonth()!==Number(a[1])-1 || currentCheck.getUTCDate()!==Number(a[2]) ||
+      dueCheck.getUTCFullYear()!==Number(b[0]) || dueCheck.getUTCMonth()!==Number(b[1])-1 || dueCheck.getUTCDate()!==Number(b[2])) return null;
   return Math.max(0,Math.round((due-current)/86400000));
 }
 function calendarNextDate() {
@@ -2802,7 +2807,14 @@ function dashSectionHtml(r, isPlayer, tab) {
       var ce=events[ci]||{};
       if (ce.status==='cancelled') continue;
       var dueText=ce.due_date||'—', left=calendarDaysRemaining(dueText);
-      var status=ce.status==='due'?'موعد فرارسیده':(ce.status==='scheduled'?'باقی‌مانده: '+left+' روز':(left===0?'موعد فرارسیده':('باقی‌مانده: '+left+' روز')));
+      var gameDate=(ST && ST.game_date) ? String(ST.game_date) : '';
+      var validDue=left!==null;
+      var isPast=validDue && gameDate && dueText<gameDate;
+      var isToday=validDue && gameDate && dueText===gameDate;
+      var status=ce.status==='due'?'موعد فرارسیده':
+        (!validDue?'تاریخ نامعتبر':
+          (isPast?'موعد گذشته · نیازمند همگام‌سازی':
+            (isToday?'موعد امروز':'باقی‌مانده: '+left+' روز')));
       h += '<div class="dashCard"><div class="row"><b>'+dashEsc(ce.title||'رویداد زمان‌بندی‌شده')+'</b><span class="badge">'+dashEsc(status)+'</span></div>';
       h += '<div>تاریخ: '+dashEsc(dueText)+' · دسته: '+dashEsc(ce.category||'عمومی')+'</div>';
       if (ce.participants && ce.participants.length) h += '<div class="muted small">طرف‌ها: '+dashEsc(ce.participants.join('، '))+'</div>';
