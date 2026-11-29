@@ -99,7 +99,26 @@ class AIContextAdapterTests(unittest.TestCase):
         self.assertEqual(len(result["broad_region_status"]), 2)
         self.assertTrue(all("country" not in item for item in result["broad_region_status"]))
 
-    def test_only_civilian_agreement_topics_are_shared(self):
+    def test_public_security_diplomacy_topics_are_shared_without_private_terms(self):
+        self.state["pact_records"].append({
+            "id": "P-3", "type": "ceasefire", "status": "active",
+            "members": ["Iran", "France"],
+            "terms": {"private": "never expose"},
+        })
+        self.state["agreement_proposals"].append({
+            "id": "A-2", "kind": "security_dialogue", "status": "pending",
+            "parties": ["Iran", "France"],
+            "terms": {"private": "never expose"},
+        })
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        topics = result["active_diplomatic_topics"]
+        kinds = [item["kind"] for item in topics]
+        self.assertIn("active_ceasefire", kinds)
+        self.assertIn("security_dialogue", kinds)
+        self.assertTrue(all("terms" not in item for item in topics))
+        self.assertNotIn("never expose", repr(topics))
+
+    def test_only_public_agreement_topics_are_shared(self):
         result = ai_context_adapter.build_public_context(self.state, FakeEngine)
         topics = result["active_diplomatic_topics"]
         self.assertEqual(len(topics), 2)
