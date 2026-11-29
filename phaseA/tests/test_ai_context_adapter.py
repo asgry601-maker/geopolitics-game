@@ -106,7 +106,9 @@ class AIContextAdapterTests(unittest.TestCase):
                        "private meeting details"):
             self.assertNotIn(secret, encoded)
         self.assertEqual(result["active_diplomatic_topics"], [])
-        self.assertEqual(result["upcoming_calendar_events"], [])
+        self.assertEqual(
+            [item["id"] for item in result["upcoming_calendar_events"]],
+            ["CAL-1"])
         self.assertEqual(
             [item["id"] for item in result["public_events"]], ["EV-000001"])
 
