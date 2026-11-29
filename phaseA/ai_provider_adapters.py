@@ -331,11 +331,16 @@ def process_pending(provider, limit=5, transport=None):
             ai_manager.report_provider_failure(provider, exc.code, exc.retryable)
             ai_manager.fail_workflow_request(
                 provider, request_id, exc.code, retryable=exc.retryable)
-            if not exc.retryable:
-                ai_manager.acknowledge_message(provider, message.get("id"), "rejected")
+            current_request = ai_manager.get_workflow_request(request_id)
+            retry_was_queued = bool(
+                exc.retryable and current_request
+                and current_request.get("status") == "queued")
+            if not retry_was_queued:
+                ai_manager.acknowledge_message(
+                    provider, message.get("id"), "rejected")
             result["failed"] += 1
             result["items"].append({"request_id": request_id,
-                                    "status": "retry_queued" if exc.retryable else "failed",
+                                    "status": "retry_queued" if retry_was_queued else "failed",
                                     "reason": exc.code})
         except Exception:
             ai_manager.report_provider_failure(provider, "adapter_internal_error", False)
