@@ -70,6 +70,8 @@ import ai_context_adapter as AI_CONTEXT_ADAPTER  # noqa: E402
 import ai_event_dispatcher as AI_EVENT_DISPATCHER
 import ai_scope_guard as AI_SCOPE_GUARD  # noqa: E402
 
+import ai_provider_adapters as AI_PROVIDER_ADAPTERS  # noqa: E402
+
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
 # ---------------------------------------------------------------- کش state بر اساس mtime
@@ -940,6 +942,11 @@ def main():
     url = "http://127.0.0.1:%d/" % port
     print("\u2714 سرور بازی گرافیکی روی %s (loopback) \u2014 برای توقف: Ctrl+C" % url)
     print("  موتور: %s" % ENGINE_DIR)
+    active_ai_workers = AI_PROVIDER_ADAPTERS.start_workers()
+    if active_ai_workers:
+        print("  AI workers: %s" % ", ".join(active_ai_workers))
+    else:
+        print("  AI workers: no provider keys configured (idle)")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
