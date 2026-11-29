@@ -666,6 +666,83 @@ def add_inbox_chat_message(state, conversation_id, message):
     }
 
 
+
+# Private chat for one abstract political participation proposal.
+def start_conflict_proposal_conversation(state, proposal_id):
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
+    proposal = next((x for x in _records(state) if isinstance(x, dict) and x.get("id") == proposal_id), None)
+    if (proposal is None or proposal.get("status") != "pending"
+            or proposal.get("recipient") != state.get("player")
+            or proposal.get("origin") != "ai"
+            or not _country_exists(state, proposal.get("initiator"))):
+        raise ValueError("proposal_not_chat_eligible")
+    sessions = state.setdefault("ai_diplomatic_conversations", [])
+    for session in sessions:
+        if (isinstance(session, dict) and session.get("conversation_type") == "conflict_proposal"
+                and session.get("proposal_id") == proposal_id
+                and session.get("player_country") == state.get("player")):
+            return dict(ok=True, conversation=copy.deepcopy(session), created=False)
+    sequence = int(state.get("ai_diplomatic_conversation_sequence", 0)) + 1
+    state["ai_diplomatic_conversation_sequence"] = sequence
+    conversation = {
+        "id": "adc-%06d-%s" % (sequence, uuid.uuid4().hex[:8]),
+        "conversation_type": "conflict_proposal", "proposal_id": proposal_id,
+        "initiative_id": None, "inbox_message_id": None,
+        "player_country": state.get("player"), "ai_country": proposal.get("initiator"),
+        "status": "open", "topic": "Political discussion of proposal",
+        "messages": [{"id": uuid.uuid4().hex[:12], "sender": "ai",
+                      "country": proposal.get("initiator"),
+                      "text": "We can discuss the political, diplomatic and humanitarian implications.",
+                      "created_date": _date(state)}],
+        "pending_request_id": None, "created_date": _date(state), "updated_date": _date(state),
+    }
+    sessions.append(conversation)
+    if len(sessions) > 100:
+        del sessions[:-100]
+    return dict(ok=True, conversation=copy.deepcopy(conversation), created=True)
+
+
+def add_conflict_proposal_chat_message(state, conversation_id, message):
+    if not isinstance(message, str) or not message.strip():
+        raise ValueError("message_required")
+    message = message.strip()
+    if len(message) > _CHAT_MESSAGE_LIMIT:
+        raise ValueError("message_too_long")
+    conversation = next((x for x in state.get("ai_diplomatic_conversations", [])
+                         if isinstance(x, dict) and x.get("id") == conversation_id), None)
+    if (conversation is None or conversation.get("conversation_type") != "conflict_proposal"
+            or conversation.get("player_country") != state.get("player")):
+        raise ValueError("conversation_not_found")
+    if conversation.get("status") != "open" or conversation.get("pending_request_id"):
+        raise ValueError("conversation_not_ready")
+    proposal = next((x for x in _records(state) if isinstance(x, dict)
+                     and x.get("id") == conversation.get("proposal_id")), None)
+    if (proposal is None or proposal.get("status") != "pending"
+            or proposal.get("recipient") != state.get("player")
+            or proposal.get("initiator") != conversation.get("ai_country")):
+        raise ValueError("proposal_not_pending")
+    history = conversation.setdefault("messages", [])
+    if len(history) >= _CHAT_LIMIT:
+        raise ValueError("conversation_message_limit")
+    history.append({"id": uuid.uuid4().hex[:12], "sender": "player",
+                    "country": state.get("player"), "text": message,
+                    "created_date": _date(state)})
+    conversation["updated_date"] = _date(state)
+    return {
+        "task": "conflict_proposal_chat_turn", "conversation_id": conversation.get("id"),
+        "proposal_id": proposal.get("id"), "initiating_country": proposal.get("initiator"),
+        "counterpart": state.get("player"), "topic": "Political discussion of a proposal",
+        "proposal_status": "pending",
+        "chat_history": [{"speaker": "player" if m.get("sender") == "player" else proposal.get("initiator"),
+                          "text": str(m.get("text", ""))[:300]} for m in history[-5:] if isinstance(m, dict)],
+        "instruction": ("Discuss only high-level political position, diplomatic implications, mediation, "
+                        "ceasefire options, humanitarian consequences, sanctions and civilian impacts. "
+                        "Do not change proposal status. No tactics, weapons, targeting, deployment, "
+                        "combat logistics, attack planning or operational military guidance."),
+    }
+
+
 def public_player_conversation(state, conversation_id):
     if not isinstance(state, dict):
         return None
@@ -688,7 +765,11 @@ def set_chat_pending_request(state, conversation_id, request_id):
                 raise ValueError("conversation_player_mismatch")
             if item.get("status") != "open" or item.get("pending_request_id"):
                 raise ValueError("conversation_not_ready")
-            if item.get("conversation_type") == "inbox_message":
+            if item.get("conversation_type") == "conflict_proposal":
+                proposal = next((entry for entry in _records(state) if isinstance(entry, dict) and entry.get("id") == item.get("proposal_id")), None)
+                if (proposal is None or proposal.get("status") != "pending" or proposal.get("recipient") != state.get("player") or proposal.get("initiator") != item.get("ai_country")):
+                    raise ValueError("proposal_not_pending")
+            elif item.get("conversation_type") == "inbox_message":
                 source = next((
                     message for message in state.get("inbox_messages", [])
                     if isinstance(message, dict)
