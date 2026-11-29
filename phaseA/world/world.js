@@ -3868,7 +3868,7 @@ function renderAIProviderCards(data) {
     meta.className = "aiManagerMeta";
     roleText = (roles[name] || []).join("، ");
     circuit = circuits[name] || {};
-    circuitText = "\\nمدار محافظ: " +
+    circuitText = "\nمدار محافظ: " +
       (circuit.state === "open" ? "موقتاً متوقف" :
        (circuit.state === "half_open" ? "در حال آزمون بازیابی" : "آماده")) +
       " · خطاها: " + (circuit.consecutive_failures || 0) +
@@ -3878,9 +3878,9 @@ function renderAIProviderCards(data) {
         (circuit.cooldown_remaining_seconds || 0) + " ثانیه دیگر";
     }
     meta.textContent = aiProviderCredentialLabel(config.credential_source) +
-      (roleText ? "\\nنقش‌ها: " + roleText : "") +
-      (state.last_latency_ms != null ? "\\nآخرین زمان پاسخ: " + state.last_latency_ms + " ms" : "") +
-      (state.consecutive_failures ? "\\nتعداد خطاهای پیاپی: " + state.consecutive_failures : "") +
+      (roleText ? "\nنقش‌ها: " + roleText : "") +
+      (state.last_latency_ms != null ? "\nآخرین زمان پاسخ: " + state.last_latency_ms + " ms" : "") +
+      (state.consecutive_failures ? "\nتعداد خطاهای پیاپی: " + state.consecutive_failures : "") +
       circuitText;
     card.appendChild(meta);
     if (state.last_error) {
