@@ -381,5 +381,72 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             self.state["ai_diplomatic_initiatives"][1]["status"], "pending")
 
 
+    def test_offer_chat_is_persistent_and_bound_to_player_and_ai_country(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Political dialogue",
+                "proposal_summary": "A proposal to open a dialogue.",
+            })["initiative"]
+        started = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])
+        conversation = started["conversation"]
+        self.assertEqual(conversation["ai_country"], "Japan")
+        self.assertEqual(conversation["player_country"], "Iran")
+        self.assertEqual(len(conversation["messages"]), 1)
+        again = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])
+        self.assertFalse(again["created"])
+        self.assertEqual(again["conversation"]["id"], conversation["id"])
+
+    def test_offer_chat_turn_is_bound_and_ai_reply_is_correlated(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "civilian_economic_support",
+                "topic": "Civilian trade", "proposal_summary": "Discuss trade.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        task = ai_participation.add_player_chat_message(
+            self.state, conversation["id"], "What terms are you proposing?")
+        self.assertEqual(task["task"], "initiative_chat_turn")
+        self.assertEqual(task["initiating_country"], "Japan")
+        self.assertEqual(task["counterpart"], "Iran")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "request-123")
+        with self.assertRaises(ValueError):
+            ai_participation.add_player_chat_message(
+                self.state, conversation["id"], "A second message too early")
+        updated = ai_participation.record_ai_chat_reply(
+            self.state, conversation["id"], "request-123",
+            "We can discuss a civilian trade framework.")
+        self.assertIsNone(updated["pending_request_id"])
+        self.assertEqual(updated["messages"][-1]["sender"], "ai")
+        self.assertEqual(len(updated["messages"]), 3)
+
+    def test_offer_decision_closes_chat_and_prevents_further_messages(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Brazil", "counterpart": "Iran",
+                "support_category": "humanitarian_support",
+                "topic": "Humanitarian coordination",
+                "proposal_summary": "Discuss humanitarian cooperation.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "pending-request")
+        ai_participation.decide_ai_diplomatic_initiative(
+            self.state, offer["id"], "decline")
+        stored = ai_participation.public_initiative_conversation(
+            self.state, conversation["id"])
+        self.assertEqual(stored["status"], "closed")
+        self.assertIsNone(stored["pending_request_id"])
+        with self.assertRaises(ValueError):
+            ai_participation.add_player_chat_message(
+                self.state, conversation["id"], "Can we continue?")
+
+
 if __name__ == "__main__":
     unittest.main()
