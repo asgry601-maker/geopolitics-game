@@ -533,6 +533,31 @@ _REQUESTS = {}
 _DEAD_LETTER_LIMIT = 200
 _DEAD_LETTERS = deque(maxlen=_DEAD_LETTER_LIMIT)
 
+def _finish_current_attempt_locked(request, outcome, now, error=None):
+    """Close the latest attempt using safe outcome metadata only."""
+    history = request.setdefault("attempt_history", [])
+    if not history:
+        history.append({
+            "attempt": int(request.get("retry_count", 0)) + 1,
+            "queued_at": request.get("created_at", now),
+            "started_at": request.get("processing_started_at"),
+            "finished_at": None, "outcome": "queued", "error_code": None,
+        })
+    current = history[-1]
+    if current.get("finished_at") is not None:
+        return
+    current["finished_at"] = now
+    current["outcome"] = outcome
+    current["error_code"] = _dead_letter_error_code(error) if error else None
+
+def _queue_next_attempt_locked(request, now):
+    """Append a clean record for the next queued attempt."""
+    request.setdefault("attempt_history", []).append({
+        "attempt": int(request.get("retry_count", 0)) + 1,
+        "queued_at": now, "started_at": None, "finished_at": None,
+        "outcome": "queued", "error_code": None,
+    })
+
 def _dead_letter_error_code(error):
     """Map diagnostics to an allowlisted code; never archive arbitrary exception text."""
     value = str(error or "").strip().lower()
@@ -567,6 +592,7 @@ def _archive_terminal_request_locked(request, now):
         "retry_count": request.get("retry_count", 0),
         "priority": request.get("priority", 50),
         "error_code": _dead_letter_error_code(request.get("error")),
+        "attempt_history": [dict(attempt) for attempt in request.get("attempt_history", [])],
     })
     return True
 
@@ -640,6 +666,7 @@ def _expire_requests_locked(now):
                         and message.get("status") in ("pending", "received")):
                     message["status"] = "rejected"
                     break
+            _finish_current_attempt_locked(request, "expired", now, "request_expired")
             _archive_terminal_request_locked(request, now)
             newly_expired.append(request_id)
             continue
@@ -668,8 +695,10 @@ def _expire_requests_locked(now):
                 and mailbox_item.get("status") in ("pending", "received")):
             # Rotate correlation on every recovery so a late response from the
             # abandoned worker attempt cannot complete the requeued request.
+            _finish_current_attempt_locked(request, "retry_scheduled", now, "worker_stalled")
             correlation_id = _uuid.uuid4().hex
             mailbox_item["correlation_id"] = correlation_id
+            _finish_current_attempt_locked(request, "retry_scheduled", now, error)
             mailbox_item["status"] = "pending"
             mailbox_item["created_at"] = now
             mailbox_item["received_at"] = None
@@ -679,6 +708,7 @@ def _expire_requests_locked(now):
             request["processing_started_at"] = None
             request["error"] = "worker_stalled_requeued"
             request["updated_at"] = now
+            _queue_next_attempt_locked(request, now)
             _STALLED_RECOVERIES += 1
             recovered.append(request_id)
         else:
@@ -688,6 +718,7 @@ def _expire_requests_locked(now):
             request["updated_at"] = now
             if mailbox_item is not None:
                 mailbox_item["status"] = "rejected"
+            _finish_current_attempt_locked(request, "failed", now, "worker_stalled")
             _archive_terminal_request_locked(request, now)
             failed_stalled.append(request_id)
     for request_id in expired:
@@ -779,6 +810,10 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
         "retry_count": 0,
         "priority": priority,
         "task_metadata": metadata,
+        "attempt_history": [{
+            "attempt": 1, "queued_at": now, "started_at": None,
+            "finished_at": None, "outcome": "queued", "error_code": None,
+        }],
     }
     with _LOCK:
         _expire_requests_locked(now)
@@ -832,10 +867,15 @@ def mark_workflow_processing(provider, request_id):
         if now > request.get("deadline", 0):
             request["status"] = "expired"
             request["updated_at"] = now
+            _finish_current_attempt_locked(request, "expired", now, "request_expired")
             _archive_terminal_request_locked(request, now)
             return False, "request_expired"
         request["status"] = "processing"
         request["processing_started_at"] = now
+        history = request.setdefault("attempt_history", [])
+        if history:
+            history[-1]["started_at"] = now
+            history[-1]["outcome"] = "processing"
         request["updated_at"] = now
     _record_event("ai_request_processing", provider, str(request_id))
     return True, None
@@ -872,12 +912,14 @@ def submit_workflow_response(provider, role, correlation_id, payload):
             request["status"] = "failed"
             request["error"] = "invalid_response:" + str(reason)
             request["updated_at"] = now
+            _finish_current_attempt_locked(request, "failed", now, request["error"])
             _archive_terminal_request_locked(request, now)
             _record_event("ai_response_rejected", provider, reason)
             return False, reason
         request["response"] = payload
         request["status"] = "completed"
         request["updated_at"] = now
+        _finish_current_attempt_locked(request, "succeeded", now)
     _record_event("ai_response_accepted", provider,
                   "%s:%s" % (role, correlation_id[:24]))
     return True, dict(request)
@@ -914,10 +956,13 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
             request["processing_started_at"] = None
             # Keep the original timeout policy across retry attempts.
             request["deadline"] = now + request.get("timeout_seconds", 180)
+            _queue_next_attempt_locked(request, now)
         else:
             request["status"] = "failed"
         request["error"] = str(error)[:160]
         request["updated_at"] = now
+        if request.get("status") == "failed":
+            _finish_current_attempt_locked(request, "failed", now, error)
         _archive_terminal_request_locked(request, now)
     _record_event("ai_request_retry" if request.get("status") == "queued"
                   else "ai_request_failed", provider, str(error)[:120])
@@ -960,6 +1005,7 @@ def workflow_snapshot(limit=50):
                 "updated_at": item.get("updated_at"),
                 "deadline": item.get("deadline"),
                 "error": item.get("error"),
+                "attempt_history": [dict(attempt) for attempt in item.get("attempt_history", [])],
             })
         counts = {}
         for status in ("queued", "processing", "completed", "failed", "expired"):
