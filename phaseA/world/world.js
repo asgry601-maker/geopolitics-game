@@ -929,6 +929,11 @@ function labelsList() {
     var m = MAP[fa];
     out.push({ kind: 'country', fa: fa, en: m.en || fa, lat: m.lat, lon: m.lon, point: !m.ne });
   }
+  /* گویان فرانسه در آمریکای جنوبی کشور مستقل نیست؛ قلمرو فرادریایی فرانسه است.
+     برچسب جداگانه، محل جغرافیایی را روشن می‌کند اما انتخاب و مالکیت سیاسی به FRA می‌ماند. */
+  if (MAP['فرانسه']) {
+    out.push({ kind: 'territory', fa: 'فرانسه', en: 'French Guiana (France)', lat: 4.0, lon: -53.0, point: false });
+  }
   LBL_COUNTRY = out;
   return out;
 }
