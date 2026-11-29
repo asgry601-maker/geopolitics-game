@@ -889,5 +889,37 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             ai_participation.build_meeting_review_task(
                 self.state, session, "France")
 
+
+    def test_meeting_chat_task_uses_only_latest_player_message(self):
+        session = {
+            "id": "CONV-CHAT-1", "participants": ["Iran", "France"],
+            "meeting_status": "due", "chat_enabled": True,
+            "visibility_mode": "confidential", "topic": "Civilian trade",
+            "messages": [
+                {"id": "M1", "sender_country": "Iran", "body": "Earlier", "sequence": 1},
+                {"id": "M2", "sender_country": "Iran", "body": "Latest question", "sequence": 2},
+            ],
+        }
+        self.state["live_ai_active"] = True
+        self.state["conversation_sessions"] = [session]
+        task = ai_participation.build_meeting_chat_task(
+            self.state, session, "France")
+        self.assertEqual(task["task"], "meeting_chat_turn")
+        self.assertEqual(task["meeting_id"], "CONV-CHAT-1")
+        self.assertEqual(task["responding_country"], "France")
+        self.assertEqual(task["in_reply_to_message_id"], "M2")
+        self.assertEqual(task["visibility_mode"], "confidential")
+        self.assertEqual(len(task["chat_history"]), 2)
+        with self.assertRaises(ValueError):
+            ai_participation.build_meeting_chat_task(
+                self.state, session, "Iran")
+        session["messages"].append({
+            "id": "M3", "sender_country": "France", "body": "Already replied", "sequence": 3,
+        })
+        with self.assertRaises(ValueError):
+            ai_participation.build_meeting_chat_task(
+                self.state, session, "France")
+
+
 if __name__ == "__main__":
     unittest.main()
