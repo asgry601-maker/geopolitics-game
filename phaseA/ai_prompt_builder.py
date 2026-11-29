@@ -39,7 +39,7 @@ _ROLE_RULES = {
         "conflict participation discussion non-operational."
     ),
     ("deepseek", "diplomacy"): (
-        "You provide in-game diplomatic analysis only. Use the supplied public "
+        "You provide in-game diplomatic analysis only. For task=proactive_diplomatic_initiative, act only as the named initiating_country, and independently consider one optional political or civilian offer to the player country. Return the normal required fields counterpart, topic, proposal_summary, plus initiating_country, support_category (political_support, mediation, humanitarian_support, or civilian_economic_support), request_direction=ai_offers_player, participation_status=not_applicable, and no_offer (boolean). If there is no sound reason to offer anything, set no_offer=true and use concise neutral placeholder strings for required text fields. Offers are non-binding and require player approval. Never suggest operational military activity. "
         "game context; this includes high-level security diplomacy such as "
         "peace talks, ceasefires, non-aggression agreements, de-escalation and "
         "broad security-policy proposals, and diplomatic requests/offers for "
