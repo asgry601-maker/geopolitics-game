@@ -11,6 +11,8 @@ import ai_provider_adapters
 
 class ProviderAdapterTests(unittest.TestCase):
     def setUp(self):
+        import provider_resilience
+        provider_resilience.reset()
         self.old_env = dict(os.environ)
         os.environ["OPENAI_API_KEY"] = "test-openai-key"
         os.environ["GEMINI_API_KEY"] = "test-gemini-key"
