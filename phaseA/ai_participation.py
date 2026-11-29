@@ -141,6 +141,16 @@ def public_snapshot(state, limit=100):
             "status": item.get("status") if item.get("status") in _ALLOWED_STATUS else "pending",
             "created_date": str(item.get("created_date", ""))[:20],
             "updated_date": str(item.get("updated_date", ""))[:20],
+            "decision_by": str(item.get("decision_by") or "")[:80],
+            "decision_source": (
+                "ai_recommendation"
+                if item.get("decision_source") == "ai_recommendation"
+                else "player"
+                if item.get("decision_by")
+                else ""
+            ),
+            "decision_summary": str(item.get("decision_summary") or "")[:500],
+            "decision_date": str(item.get("decision_date") or "")[:20],
         })
     return result
 
