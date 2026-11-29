@@ -40,6 +40,9 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         result = ai_participation.decide_invitation(
             self.state, proposal["id"], "Iran", "accept")
         self.assertEqual(result["proposal"]["status"], "accepted")
+        stored = next(item for item in self.state["conflict_participation_proposals"]
+                      if item["id"] == proposal["id"])
+        self.assertEqual(stored["status"], "accepted")
         self.assertEqual(self.state["at_war"], ["Iran", "France"])
 
     def test_decision_is_final_and_invalid_values_are_rejected(self):
@@ -135,9 +138,10 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         ai_participation.decide_invitation(
             self.state, result["proposals"][0]["id"], "Iran", "accept")
         self.assertEqual(result["proposals"][1]["status"], "pending")
-        self.assertEqual(
-            self.state["conflict_participation_proposals"][1]["status"],
-            "pending")
+        stored_second = next(
+            item for item in self.state["conflict_participation_proposals"]
+            if item["id"] == result["proposals"][1]["id"])
+        self.assertEqual(stored_second["status"], "pending")
         self.assertEqual(self.state["at_war"], before_wars)
 
     def test_multilateral_payload_validates_all_countries_before_mutation(self):
@@ -182,6 +186,36 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai_participation.create_ai_invitations_from_diplomacy(
                 self.state, payload)
+
+
+    def test_player_country_is_dynamic_not_hard_coded_to_iran(self):
+        self.state["player"] = "Germany"
+        self.state["world"]["Germany"] = {}
+        result = ai_participation.create_invitation(
+            self.state, "Germany", "Japan", origin="player")
+        self.assertEqual(result["proposal"]["initiator"], "Germany")
+
+        incoming = ai_participation.create_invitation(
+            self.state, "France", "Germany", origin="ai")
+        self.assertEqual(incoming["proposal"]["recipient"], "Germany")
+        accepted = ai_participation.decide_invitation(
+            self.state, incoming["proposal"]["id"], "Germany", "accept")
+        self.assertEqual(accepted["proposal"]["status"], "accepted")
+
+    def test_ai_multilateral_invites_target_current_player_country(self):
+        self.state["player"] = "Brazil"
+        payload = {
+            "counterpart": "France",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+            "participating_countries": ["France", "Japan"],
+        }
+        result = ai_participation.create_ai_invitations_from_diplomacy(
+            self.state, payload)
+        self.assertEqual(
+            [item["recipient"] for item in result["proposals"]],
+            ["Brazil", "Brazil"])
 
     def test_ai_diplomacy_cannot_create_duplicate_pending_invite(self):
         payload = {
