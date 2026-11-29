@@ -111,7 +111,9 @@ def public_snapshot(state, limit=100):
     """Return only safe display metadata; no private messages or terms exist."""
     if not isinstance(state, dict):
         return []
-    records = _records(state)
+    records = state.get(_STORE_KEY)
+    if not isinstance(records, list):
+        records = []
     try:
         count = max(0, min(int(limit), _MAX_RECORDS))
     except (TypeError, ValueError):
