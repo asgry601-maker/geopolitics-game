@@ -1751,10 +1751,12 @@ def register_ai_meeting_proposal(s, initiator_country, participants, meeting_dat
 
 
 def get_conversation_session(s, conversation_id):
-    for session in s.get("conversation_sessions") or []:
-        if isinstance(session, dict) and session.get("id") == conversation_id:
-            return session
-    return None
+    matches = [
+        session for session in (s.get("conversation_sessions") or [])
+        if isinstance(session, dict) and session.get("id") == conversation_id
+    ]
+    # شناسه باید یکتا باشد؛ انتخاب اولین مورد می‌تواند داده نشست دیگری را تغییر دهد.
+    return matches[0] if len(matches) == 1 else None
 
 
 def upgrade_player_technology(s):
