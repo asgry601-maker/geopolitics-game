@@ -541,7 +541,9 @@ def has_pending_meeting_review_response(meeting_id, reviewing_country):
     with _LOCK:
         _prune_staged_locked(now)
         for item in _STAGED.values():
-            content = item.get("content") if isinstance(item, dict) else None
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content")
             if (item.get("provider") == "deepseek"
                     and item.get("role") == "diplomacy"
                     and item.get("consumer") == "diplomacy_ui"
