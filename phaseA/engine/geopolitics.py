@@ -2432,6 +2432,10 @@ def submit_agreement_proposal(s, kind, parties, pact_type="non_aggression",
         "live_ai_required": True, "live_ai_status": "locked_until_phase_f"
     }
     s.setdefault("agreement_proposals", []).append(proposal)
+    if linked_session is not None:
+        linked_session["agreement_proposal_id"] = proposal["id"]
+        linked_session["agreement_status"] = "pending"
+        linked_session["updated_date"] = today
     s.setdefault("agreement_history", []).append({
         "date": today, "action": "proposal_created", "proposal_id": proposal["id"],
         "kind": kind, "parties": list(clean), "actor": s.get("player"),
@@ -2504,6 +2508,11 @@ def decide_agreement_proposal(s, proposal_id, decision):
                             s["allies"].append(other)
         action = "proposal_accepted"
     proposal["updated_date"] = today
+    linked_session = get_conversation_session(s, proposal.get("conversation_id")) if proposal.get("conversation_id") else None
+    if linked_session:
+        linked_session["agreement_proposal_id"] = proposal_id
+        linked_session["agreement_status"] = proposal.get("status")
+        linked_session["updated_date"] = today
     s.setdefault("agreement_history", []).append({
         "date": today, "action": action, "proposal_id": proposal_id, "actor": player,
         "status": proposal.get("status"), "conversation_id": proposal.get("conversation_id")
