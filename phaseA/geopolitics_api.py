@@ -656,7 +656,8 @@ class Handler(BaseHTTPRequestHandler):
                         workflow = AI_MANAGER.get_workflow_request(request_id)
                         content = staged.get("content") or {}
                         metadata = (workflow or {}).get("task_metadata") or {}
-                        if (not isinstance(workflow, dict)
+                        if (not isinstance(content, dict)
+                                or not isinstance(workflow, dict)
                                 or workflow.get("recipient") != "deepseek"
                                 or workflow.get("recipient_role") != "diplomacy"
                                 or workflow.get("status") != "completed"
