@@ -150,7 +150,7 @@ def enqueue_message(sender, sender_role, recipient, recipient_role,
     """Queue a bounded message between providers with explicit role checks.
 
     This is an in-process mailbox only; it performs no network request and
-    cannot mutate game state. A future adapter must separately validate any
+    cannot mutate game state. A provider adapter must separately validate any
     proposed game action before it reaches the engine.
     """
     sender = str(sender)
@@ -267,7 +267,7 @@ def validate_envelope(envelope):
     return True, None
 
 
-_record_event("manager_initialized", detail="network adapters disabled")
+_record_event("manager_initialized", detail="provider adapters isolated")
 
 
 # Role-specific output contracts. These describe informational outputs only;
