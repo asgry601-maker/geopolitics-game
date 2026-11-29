@@ -55,6 +55,26 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertIn("non-aggression agreements", instruction)
         self.assertIn("military logistics", instruction)
 
+    def test_player_prompt_handles_abstract_wartime_support_requests(self):
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "player_chat",
+            "در جنگ بازی از کشور همسایه درخواست حمایت سیاسی و کمک انسانی کنم؟", {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("humanitarian assistance", instruction)
+        self.assertIn("battlefield effectiveness", instruction)
+        self.assertIn("diplomatic invitation", instruction)
+
+    def test_diplomacy_prompt_supports_both_directions_of_non_operational_aid(self):
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy",
+            "A country asks the player for humanitarian support during a conflict.", {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("counterpart may initiate a request", instruction)
+        self.assertIn("civilian economic assistance", instruction)
+        self.assertIn("battle plans", instruction)
+
     def test_unknown_role_rejected(self):
         self.assertEqual(
             ai_prompt_builder.build_prompt("gemini", "diplomacy")[1],
