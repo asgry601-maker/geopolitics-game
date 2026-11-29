@@ -786,7 +786,7 @@ def set_chat_pending_request(state, conversation_id, request_id):
                         or source.get("response_allowed") is not True
                         or source.get("message_type") not in _INBOX_CHAT_TYPES):
                     raise ValueError("inbox_request_not_available")
-            elif item.get("conversation_type") == "initiative":
+            elif item.get("conversation_type") in (None, "initiative"):
                 initiative = next((
                     offer for offer in state.get("ai_diplomatic_initiatives", [])
                     if isinstance(offer, dict)
@@ -836,7 +836,7 @@ def record_ai_chat_reply(state, conversation_id, request_id, reply):
                         or source.get("response_allowed") is not True
                         or source.get("message_type") not in _INBOX_CHAT_TYPES):
                     raise ValueError("inbox_request_not_available")
-            elif conversation_type == "initiative":
+            elif conversation_type in (None, "initiative"):
                 source = next((offer for offer in state.get("ai_diplomatic_initiatives", [])
                                if isinstance(offer, dict)
                                and offer.get("id") == item.get("initiative_id")), None)
