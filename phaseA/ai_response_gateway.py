@@ -119,9 +119,24 @@ def create_internal_request(provider, role, state, engine, task_input=None,
         ai_manager.record_event("ai_prompt_build_rejected", detail=prompt)
         return False, prompt
     payload = {"scope": "game_only", "prompt": prompt}
+    task_metadata = {}
+    if isinstance(task_input, str):
+        try:
+            import json
+            decoded_task = json.loads(task_input)
+            if isinstance(decoded_task, dict):
+                task_metadata = {
+                    key: decoded_task.get(key)
+                    for key in ("task", "initiating_country", "counterpart",
+                                "invitation_id", "reviewing_country",
+                                "requesting_country")
+                    if key in decoded_task
+                }
+        except (TypeError, ValueError):
+            task_metadata = {}
     return ai_manager.create_workflow_request(
         "game_engine", "game_runtime", provider, role, payload,
-        timeout_seconds=timeout_seconds)
+        timeout_seconds=timeout_seconds, task_metadata=task_metadata)
 
 
 def dispatch_pending_public_events(state, engine, limit=20):
