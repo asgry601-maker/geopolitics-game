@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """AI Manager foundation for the local geopolitics game.
 
-This module deliberately contains no provider network calls yet. It provides
-provider registration, role ownership, health snapshots and a bounded event
-log. Provider adapters and API calls will be added in later, separately tested
-steps. Python 3.8 compatible; standard library only.
+This module owns provider roles, health snapshots, bounded mailboxes and
+workflow lifecycle state. Network transport is isolated in ai_provider_adapters.
+Python 3.8 compatible; standard library only.
 """
 from __future__ import annotations
 
@@ -79,7 +78,7 @@ def provider_status(provider=None):
 
 
 def report_provider_success(provider, latency_ms=None):
-    """Called by a future adapter after a validated successful response."""
+    """Called by a provider adapter after a validated successful response."""
     name = str(provider)
     with _LOCK:
         if name not in _PROVIDER_STATE:
@@ -139,7 +138,7 @@ def health_snapshot():
         "providers": provider_status(),
         "event_count": len(recent_events(_EVENT_LIMIT)),
         "mailbox": mailbox_snapshot(),
-        "network_adapters_enabled": False,
+        "network_adapters_enabled": any(\n            bool(os.environ.get(key, "").strip()) for key in ENV_KEYS.values()\n        ),
     }
 
 
