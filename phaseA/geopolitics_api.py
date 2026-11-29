@@ -71,6 +71,7 @@ import ai_event_dispatcher as AI_EVENT_DISPATCHER
 import ai_scope_guard as AI_SCOPE_GUARD  # noqa: E402
 
 import ai_provider_adapters as AI_PROVIDER_ADAPTERS  # noqa: E402
+import ai_orchestrator as AI_ORCHESTRATOR  # noqa: E402
 
 STATE = os.path.join(ENGINE_DIR, "game_state.json")
 
@@ -952,6 +953,8 @@ def main():
         print("  AI workers: %s" % ", ".join(active_ai_workers))
     else:
         print("  AI workers: no provider keys configured (idle)")
+    orchestrator_started = AI_ORCHESTRATOR.start(get_state, G)
+    print("  AI orchestrator: %s" % ("running" if orchestrator_started else "already running / idle"))
     if "--no-browser" not in sys.argv:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
