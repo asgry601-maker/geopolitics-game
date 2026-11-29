@@ -110,16 +110,77 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             ai_participation.create_ai_invitation_from_diplomacy(
                 self.state, payload)
 
-    def test_multilateral_ai_proposal_requires_separate_country_invites(self):
+    def test_multilateral_ai_proposal_creates_independent_pending_invites(self):
+        before_wars = copy.deepcopy(self.state["at_war"])
         payload = {
             "counterpart": "France",
             "request_direction": "ai_offers_player",
             "support_category": "direct_conflict_participation",
             "participation_status": "pending",
-            "participating_countries": ["France", "Japan"],
+            "participating_countries": ["France", "Japan", "Brazil", "Japan"],
+        }
+        result = ai_participation.create_ai_invitations_from_diplomacy(
+            self.state, payload)
+        self.assertEqual(
+            [item["initiator"] for item in result["proposals"]],
+            ["France", "Japan", "Brazil"])
+        self.assertEqual(
+            [item["status"] for item in result["proposals"]],
+            ["pending", "pending", "pending"])
+        self.assertEqual(len(set(item["id"] for item in result["proposals"])), 3)
+        self.assertEqual(self.state["at_war"], before_wars)
+
+        # Each country has an independent decision; one acceptance does not
+        # decide or mutate the status of the other invitations.
+        ai_participation.decide_invitation(
+            self.state, result["proposals"][0]["id"], "Iran", "accept")
+        self.assertEqual(result["proposals"][1]["status"], "pending")
+        self.assertEqual(
+            self.state["conflict_participation_proposals"][1]["status"],
+            "pending")
+        self.assertEqual(self.state["at_war"], before_wars)
+
+    def test_multilateral_payload_validates_all_countries_before_mutation(self):
+        payload = {
+            "counterpart": "France",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+            "participating_countries": ["France", "Unknownland"],
         }
         with self.assertRaises(ValueError):
-            ai_participation.create_ai_invitation_from_diplomacy(
+            ai_participation.create_ai_invitations_from_diplomacy(
+                self.state, payload)
+        self.assertEqual(
+            self.state.get("conflict_participation_proposals", []), [])
+
+    def test_multilateral_duplicates_skip_only_existing_country(self):
+        ai_participation.create_invitation(
+            self.state, "Japan", "Iran", origin="ai")
+        payload = {
+            "counterpart": "France",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+            "participating_countries": ["France", "Japan", "Brazil"],
+        }
+        result = ai_participation.create_ai_invitations_from_diplomacy(
+            self.state, payload)
+        self.assertEqual(
+            [item["initiator"] for item in result["proposals"]],
+            ["France", "Brazil"])
+        self.assertEqual(result["skipped_countries"], ["Japan"])
+
+    def test_multilateral_payload_requires_counterpart_in_participant_list(self):
+        payload = {
+            "counterpart": "France",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+            "participating_countries": ["Japan"],
+        }
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_invitations_from_diplomacy(
                 self.state, payload)
 
     def test_ai_diplomacy_cannot_create_duplicate_pending_invite(self):
