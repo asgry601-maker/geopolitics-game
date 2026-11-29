@@ -693,5 +693,59 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(state["at_war"], ["Iran", "France"])
 
 
+    def test_independent_agreement_review_uses_isolated_prompt_and_contract(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {
+                "Iran": {"eco": 100, "stab": 70, "money": 50, "region": "West"},
+                "France": {"eco": 80, "stab": 60, "money": 40, "region": "West"},
+            },
+            "diplomatic_history": [{"country": "Brazil", "position": "secret-summary"}],
+        }
+        task = {
+            "task": "independent_agreement_review",
+            "proposal_id": "AGR-000041",
+            "reviewing_country": "France",
+            "requesting_country": "Iran",
+            "parties": ["Iran", "France"],
+            "agreement_kind": "pact",
+            "agreement_type": "trade",
+            "reviewing_country_context": {"region": "West", "economy": 80, "stability": 60},
+            "decision_options": ["accept", "reject"],
+        }
+        ok, request = ai_response_gateway.create_internal_request(
+            "deepseek", "diplomacy", state, DummyEngine(),
+            task_input=json.dumps(task, ensure_ascii=False))
+        self.assertTrue(ok)
+        self.assertEqual(request["task_metadata"]["task"],
+                         "independent_agreement_review")
+        self.assertEqual(request["task_metadata"]["proposal_id"], "AGR-000041")
+        queued = ai_manager.poll_messages("deepseek", 30)
+        item = next(x for x in queued
+                    if x.get("correlation_id") == request["correlation_id"])
+        prompt_data = json.loads(
+            item["content"]["request"]["prompt"]["messages"][1]["content"])
+        self.assertEqual(prompt_data["game_context"], {})
+        payload = {
+            "counterpart": "Iran", "topic": "Trade pact review",
+            "proposal_summary": "A non-binding trade pact.",
+            "proposal_id": "AGR-000041", "reviewing_country": "France",
+            "agreement_decision": "accept", "decision_summary": "Accept.",
+        }
+        self.assertTrue(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+        payload["agreement_decision"] = "deploy"
+        self.assertFalse(ai_manager.validate_role_payload(
+            "deepseek", "diplomacy", payload)[0])
+
 if __name__ == "__main__":
     unittest.main()
