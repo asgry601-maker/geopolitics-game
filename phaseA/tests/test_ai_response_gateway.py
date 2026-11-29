@@ -2,9 +2,13 @@
 from __future__ import unicode_literals
 
 import copy
+import json
+import os
+import tempfile
 import unittest
 
 import ai_manager
+import ai_participation
 import ai_response_gateway
 import ai_scope_guard
 
@@ -260,6 +264,59 @@ class GatewayTests(unittest.TestCase):
             payload = json.loads(prompt["messages"][1]["content"])
             self.assertIn("untrusted_task_input", payload)
 
+
+    def test_restart_recovery_rebuilds_only_still_pending_diplomatic_review_once(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        old_path = ai_manager._PERSISTENCE_PATH
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {
+                "Iran": {"eco": 100, "stab": 70, "money": 50, "region": "West"},
+                "France": {"eco": 90, "stab": 65, "money": 40, "region": "West"},
+            },
+        }
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                proposal = ai_participation.create_invitation(
+                    state, "Iran", "France", origin="player")["proposal"]
+                task = ai_participation.build_independent_review_task(
+                    state, proposal)
+                ok, original = ai_response_gateway.create_internal_request(
+                    "deepseek", "diplomacy", state, DummyEngine(),
+                    task_input=json.dumps(task), timeout_seconds=300)
+                self.assertTrue(ok)
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS[original["request_id"]]["status"] = "queued"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._MESSAGES.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                ai_manager.configure_persistence(path, load=True)
+                recovered = ai_response_gateway.recover_pending_diplomatic_reviews(
+                    state, DummyEngine())
+                self.assertEqual(recovered["recovered"], 1)
+                self.assertEqual(len(recovered["items"]), 1)
+                old_request = ai_manager.get_workflow_request(original["request_id"])
+                self.assertEqual(old_request["recovery_action"], "recovered")
+                replacement_id = recovered["items"][0]["replacement_request_id"]
+                replacement = ai_manager.get_workflow_request(replacement_id)
+                self.assertEqual(replacement["status"], "queued")
+                self.assertEqual(replacement["recipient_role"], "diplomacy")
+                second = ai_response_gateway.recover_pending_diplomatic_reviews(
+                    state, DummyEngine())
+                self.assertEqual(second["recovered"], 0)
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
 
     def test_internal_workflow_cannot_create_player_chat(self):
         self.assertEqual(
