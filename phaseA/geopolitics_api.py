@@ -645,7 +645,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 with _lock:
                     current = G.load()
-                    conversation = AI_PARTICIPATION.public_initiative_conversation(
+                    conversation = AI_PARTICIPATION.public_player_conversation(
                         current, conversation_id)
                     if conversation is None:
                         self._json(dict(ok=False, error="conversation_not_found"), 404)
@@ -657,12 +657,7 @@ class Handler(BaseHTTPRequestHandler):
                         workflow = AI_MANAGER.get_workflow_request(request_id)
                         content = staged.get("content") or {}
                         metadata = (workflow or {}).get("task_metadata") or {}
-                        initiative = next((
-                            item for item in current.get("ai_diplomatic_initiatives", [])
-                            if isinstance(item, dict)
-                            and item.get("id") == conversation.get("initiative_id")
-                        ), None)
-                        identity_ok = (
+                        common_identity_ok = (
                             isinstance(content, dict)
                             and isinstance(workflow, dict)
                             and workflow.get("request_id") == request_id
@@ -671,19 +666,52 @@ class Handler(BaseHTTPRequestHandler):
                             and workflow.get("recipient") == "deepseek"
                             and workflow.get("recipient_role") == "diplomacy"
                             and workflow.get("status") == "completed"
-                            and metadata.get("task") == "initiative_chat_turn"
-                            and metadata.get("conversation_id") == conversation_id
-                            and metadata.get("initiating_country") == conversation.get("ai_country")
-                            and metadata.get("counterpart") == conversation.get("player_country")
-                            and metadata.get("initiative_id") == conversation.get("initiative_id")
                             and content.get("conversation_id") == conversation_id
                             and content.get("counterpart") == conversation.get("player_country")
-                            and initiative is not None
-                            and content.get("topic") == initiative.get("topic")
                             and isinstance(content.get("reply"), str)
                             and bool(content.get("reply").strip())
                             and len(content.get("reply")) <= 4000
                         )
+                        if conversation.get("conversation_type") == "inbox_message":
+                            source_message = next((
+                                item for item in current.get("inbox_messages", [])
+                                if isinstance(item, dict)
+                                and item.get("id") == conversation.get("inbox_message_id")
+                            ), None)
+                            identity_ok = (
+                                common_identity_ok
+                                and metadata.get("task") == "inbox_message_chat_turn"
+                                and metadata.get("conversation_id") == conversation_id
+                                and metadata.get("inbox_message_id") == conversation.get("inbox_message_id")
+                                and metadata.get("initiating_country") == conversation.get("ai_country")
+                                and metadata.get("counterpart") == conversation.get("player_country")
+                                and content.get("inbox_message_id") == conversation.get("inbox_message_id")
+                                and content.get("initiating_country") == conversation.get("ai_country")
+                                and source_message is not None
+                                and source_message.get("sender_country") == conversation.get("ai_country")
+                                and source_message.get("response_allowed") is True
+                                and source_message.get("message_type") in (
+                                    "request", "treaty_offer", "alliance_invite",
+                                    "meeting_request", "conversation")
+                                and content.get("message_type") == source_message.get("message_type")
+                                and content.get("topic") == str(source_message.get("title") or "درخواست دیپلماتیک")[:160]
+                            )
+                        else:
+                            initiative = next((
+                                item for item in current.get("ai_diplomatic_initiatives", [])
+                                if isinstance(item, dict)
+                                and item.get("id") == conversation.get("initiative_id")
+                            ), None)
+                            identity_ok = (
+                                common_identity_ok
+                                and metadata.get("task") == "initiative_chat_turn"
+                                and metadata.get("conversation_id") == conversation_id
+                                and metadata.get("initiating_country") == conversation.get("ai_country")
+                                and metadata.get("counterpart") == conversation.get("player_country")
+                                and metadata.get("initiative_id") == conversation.get("initiative_id")
+                                and initiative is not None
+                                and content.get("topic") == initiative.get("topic")
+                            )
                         if identity_ok:
                             try:
                                 updated = AI_PARTICIPATION.record_ai_chat_reply(
@@ -1152,14 +1180,24 @@ class Handler(BaseHTTPRequestHandler):
                         G.save(current)
                         self._json(dict(result, state=api_state(get_state(True))))
                         return
-                    if action != "send":
+                    if action == "start_inbox":
+                        result = AI_PARTICIPATION.start_inbox_message_conversation(
+                            current, body.get("message_id"))
+                        G.save(current)
+                        self._json(dict(result, state=api_state(get_state(True))))
+                        return
+                    if action not in ("send", "send_inbox"):
                         raise ValueError("invalid_chat_action")
                     config = AI_PROVIDER_ADAPTERS.provider_configuration("deepseek")
                     if not config or not config.get("configured"):
                         self._json(dict(ok=False, error="deepseek_not_configured"), 503)
                         return
-                    task = AI_PARTICIPATION.add_player_chat_message(
-                        current, body.get("conversation_id"), body.get("message"))
+                    if action == "send_inbox":
+                        task = AI_PARTICIPATION.add_inbox_chat_message(
+                            current, body.get("conversation_id"), body.get("message"))
+                    else:
+                        task = AI_PARTICIPATION.add_player_chat_message(
+                            current, body.get("conversation_id"), body.get("message"))
                     ok, workflow = AI_RESPONSE_GATEWAY.create_internal_request(
                         "deepseek", "diplomacy", current, G,
                         task_input=json.dumps(task, ensure_ascii=False,
