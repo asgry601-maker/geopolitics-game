@@ -1080,3 +1080,43 @@ def public_initiative_conversation(state, conversation_id):
                 and item.get("player_country") == state.get("player")):
             return copy.deepcopy(item)
     return None
+
+
+def build_meeting_review_task(state, session, reviewer_country):
+    """Build an isolated, high-level political review for one meeting invitee."""
+    if not isinstance(state, dict) or not isinstance(session, dict):
+        raise ValueError("invalid_meeting_review_input")
+    meeting_id = session.get("id")
+    player = state.get("player")
+    matches = [item for item in state.get("conversation_sessions", [])
+               if isinstance(item, dict) and item.get("id") == meeting_id]
+    if (not isinstance(meeting_id, str) or not meeting_id or len(matches) != 1
+            or matches[0].get("meeting_status") != "pending_ai_acceptance"):
+        raise ValueError("meeting_not_pending")
+    stored = matches[0]
+    if reviewer_country == player or reviewer_country not in (stored.get("participants") or []):
+        raise ValueError("invalid_meeting_reviewer")
+    if reviewer_country in (stored.get("meeting_party_decisions") or {}):
+        raise ValueError("meeting_country_already_decided")
+    country = (state.get("world") or {}).get(reviewer_country)
+    if not isinstance(country, dict):
+        raise ValueError("meeting_reviewer_context_unavailable")
+    return {
+        "task": "independent_meeting_review",
+        "meeting_id": meeting_id,
+        "reviewing_country": reviewer_country,
+        "requesting_country": str(player or "")[:80],
+        "counterpart": str(player or "")[:80],
+        "topic": str(stored.get("topic") or "گفت‌وگوی دیپلماتیک")[:120],
+        "meeting_date": str(stored.get("meeting_date") or "")[:20],
+        "negotiation_type": str(stored.get("negotiation_type") or "standard")[:30],
+        "visibility_mode": str(stored.get("visibility_mode") or "public")[:20],
+        "reviewing_country_context": {
+            "region": str(country.get("region") or "")[:80],
+            "economy": _safe_number(country.get("eco")),
+            "stability": _safe_number(country.get("stab")),
+        },
+        "game_date": _date(state),
+        "decision_options": ["accept", "reject"],
+        "instruction": "Assess only this country's political willingness to attend. Return a non-binding accept/reject recommendation. Do not infer another country's consent or describe military operations.",
+    }
