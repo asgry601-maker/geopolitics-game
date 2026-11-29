@@ -26,6 +26,9 @@ _RETRY_SECONDS = 30.0
 _PROACTIVE_DAY = None
 _PROACTIVE_CURSOR = 0
 _PROACTIVE_PER_DAY = 3
+_PROACTIVE_PENDING = []
+_PROACTIVE_RETRY_AFTER = {}
+_PROACTIVE_RETRY_SECONDS = 30.0
 
 
 def _game_day(state):
@@ -80,35 +83,65 @@ def _schedule_daily_role(provider, role, state, engine, day, now):
 
 
 def _schedule_proactive_diplomacy(state, engine, day):
-    """Queue a rotating batch of independent AI-country offer reviews."""
-    global _PROACTIVE_DAY, _PROACTIVE_CURSOR
+    """Queue and retry a rotating batch of independent country initiatives.
+
+    Temporary failures remain in the same day's pending batch and are retried
+    after a short delay. Countries leave the batch only when queued, already
+    active, or an offer for that country/date already exists in the save.
+    """
+    global _PROACTIVE_DAY, _PROACTIVE_CURSOR, _PROACTIVE_PENDING
     config = ai_provider_adapters.provider_configuration("deepseek")
     if not config or not config.get("configured"):
-        return {"queued": 0, "countries": []}
+        return {"queued": 0, "countries": [], "pending": 0}
     world = state.get("world")
     player = state.get("player")
     if not isinstance(world, dict) or player not in world:
-        return {"queued": 0, "countries": []}
+        return {"queued": 0, "countries": [], "pending": 0}
     countries = sorted(name for name in world
                        if isinstance(name, str) and name != player)
     if not countries:
-        return {"queued": 0, "countries": []}
+        return {"queued": 0, "countries": [], "pending": 0}
+
+    now = time.time()
     with _LOCK:
-        if _PROACTIVE_DAY == day:
-            return {"queued": 0, "countries": []}
-        if _PROACTIVE_CURSOR >= len(countries):
-            _PROACTIVE_CURSOR = 0
-        start = _PROACTIVE_CURSOR
-        selected = countries[start:start + _PROACTIVE_PER_DAY]
-        if len(selected) < _PROACTIVE_PER_DAY:
-            selected += countries[:_PROACTIVE_PER_DAY - len(selected)]
-        _PROACTIVE_CURSOR = (start + len(selected)) % len(countries)
-        _PROACTIVE_DAY = day
+        if _PROACTIVE_DAY != day:
+            if _PROACTIVE_CURSOR >= len(countries):
+                _PROACTIVE_CURSOR = 0
+            start_index = _PROACTIVE_CURSOR
+            selected = countries[start_index:start_index + _PROACTIVE_PER_DAY]
+            if len(selected) < _PROACTIVE_PER_DAY:
+                selected += countries[:_PROACTIVE_PER_DAY - len(selected)]
+            _PROACTIVE_PENDING = list(dict.fromkeys(selected))
+            _PROACTIVE_CURSOR = (
+                start_index + len(_PROACTIVE_PENDING)) % len(countries)
+            _PROACTIVE_DAY = day
+            _PROACTIVE_RETRY_AFTER.clear()
+        pending = list(_PROACTIVE_PENDING)
+
     import json
     queued = []
-    for country in selected:
+    completed = []
+    for country in pending:
+        with _LOCK:
+            if _PROACTIVE_RETRY_AFTER.get(country, 0.0) > now:
+                continue
         try:
-            task = ai_participation.build_proactive_diplomacy_task(state, country)
+            already_offered = any(
+                isinstance(offer, dict)
+                and offer.get("initiator") == country
+                and offer.get("created_date") == day
+                for offer in state.get("ai_diplomatic_initiatives", [])
+            )
+            if already_offered:
+                completed.append(country)
+                continue
+            task = ai_participation.build_proactive_diplomacy_task(
+                state, country)
+            active = ai_manager.find_active_workflow(
+                "deepseek", "diplomacy", task)
+            if active is not None:
+                completed.append(country)
+                continue
             ok, result = ai_response_gateway.create_internal_request(
                 "deepseek", "diplomacy", state, engine,
                 task_input=json.dumps(task, ensure_ascii=False,
@@ -116,15 +149,34 @@ def _schedule_proactive_diplomacy(state, engine, day):
                 timeout_seconds=180)
             if ok:
                 queued.append(country)
+                completed.append(country)
             else:
                 ai_manager.record_event(
                     "ai_proactive_diplomacy_rejected",
-                    provider="deepseek", detail=country + ":" + str(result)[:80])
+                    provider="deepseek",
+                    detail=country + ":" + str(result)[:80])
+                with _LOCK:
+                    _PROACTIVE_RETRY_AFTER[country] = (
+                        now + _PROACTIVE_RETRY_SECONDS)
         except Exception:
             ai_manager.record_event(
                 "ai_proactive_diplomacy_error",
                 provider="deepseek", detail=country[:80])
-    return {"queued": len(queued), "countries": queued}
+            with _LOCK:
+                _PROACTIVE_RETRY_AFTER[country] = (
+                    now + _PROACTIVE_RETRY_SECONDS)
+
+    if completed:
+        with _LOCK:
+            _PROACTIVE_PENDING = [
+                country for country in _PROACTIVE_PENDING
+                if country not in completed
+            ]
+            for country in completed:
+                _PROACTIVE_RETRY_AFTER.pop(country, None)
+    with _LOCK:
+        remaining = len(_PROACTIVE_PENDING)
+    return {"queued": len(queued), "countries": queued, "pending": remaining}
 
 
 def run_once(state_loader, engine):
