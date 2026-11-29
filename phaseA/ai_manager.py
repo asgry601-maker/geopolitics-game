@@ -387,6 +387,9 @@ def validate_role_payload(provider, role, payload):
             if not isinstance(value, str) or not value.strip() or len(value) > 2000:
                 return False, "invalid_" + field
     for field in rule.get("list_fields", ()):
+        # List-valued fields may be optional; validate them only when supplied.
+        if field not in payload:
+            continue
         value = payload.get(field)
         if not isinstance(value, list) or len(value) > 30:
             return False, "invalid_" + field
