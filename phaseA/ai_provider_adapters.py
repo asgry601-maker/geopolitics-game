@@ -79,7 +79,9 @@ def _prompt_parts(request_payload):
     messages = prompt.get("messages")
     if not isinstance(messages, list) or len(messages) != 2:
         raise ProviderCallError("invalid_prompt_messages")
-    if messages[0].get("role") != "system" or messages[1].get("role") != "user":
+    if (not isinstance(messages[0], dict) or not isinstance(messages[1], dict)
+            or messages[0].get("role") != "system"
+            or messages[1].get("role") != "user"):
         raise ProviderCallError("invalid_prompt_roles")
     system_text = messages[0].get("content")
     user_text = messages[1].get("content")
@@ -138,6 +140,7 @@ def build_provider_http_request(provider, request_payload):
             "response_format": {"type": "json_object"},
             "max_tokens": 2048,
             "stream": False,
+            "safety_check": {"level": "high"},
         }
 
     encoded = json.dumps(
