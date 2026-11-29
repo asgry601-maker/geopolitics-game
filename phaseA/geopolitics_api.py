@@ -71,6 +71,7 @@ import ai_event_dispatcher as AI_EVENT_DISPATCHER
 import ai_scope_guard as AI_SCOPE_GUARD  # noqa: E402
 
 import ai_provider_adapters as AI_PROVIDER_ADAPTERS  # noqa: E402
+import provider_resilience as PROVIDER_RESILIENCE  # noqa: E402
 import ai_orchestrator as AI_ORCHESTRATOR  # noqa: E402
 import ai_response_gateway as AI_RESPONSE_GATEWAY  # noqa: E402
 import ai_participation as AI_PARTICIPATION  # noqa: E402
@@ -472,6 +473,7 @@ class Handler(BaseHTTPRequestHandler):
             # فقط فراداده سلامت؛ هیچ کلید، prompt یا پاسخ خامی منتشر نمی‌شود.
             health = AI_MANAGER.health_snapshot()
             health["provider_workers"] = AI_PROVIDER_ADAPTERS.worker_status()
+            health["provider_circuits"] = PROVIDER_RESILIENCE.public_status()
             health["orchestrator"] = AI_ORCHESTRATOR.status()
             health["adapter_configuration"] = dict(
                 (provider, AI_PROVIDER_ADAPTERS.provider_configuration(provider))
