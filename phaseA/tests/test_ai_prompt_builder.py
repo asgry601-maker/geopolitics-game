@@ -46,6 +46,16 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertLessEqual(result["context_bytes"],
                              ai_prompt_builder.MAX_CONTEXT_BYTES)
 
+    def test_non_player_task_input_is_separate_untrusted_data(self):
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "news_chat", "summarize event metadata", {})
+        self.assertTrue(ok)
+        payload = json.loads(result["messages"][1]["content"])
+        self.assertEqual(payload["untrusted_task_input"],
+                         "summarize event metadata")
+        self.assertNotIn("untrusted_player_message", payload)
+
+
     def test_long_player_message_rejected(self):
         self.assertEqual(
             ai_prompt_builder.build_prompt(
