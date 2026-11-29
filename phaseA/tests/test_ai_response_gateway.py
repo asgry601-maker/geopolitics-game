@@ -315,5 +315,85 @@ class GatewayTests(unittest.TestCase):
             ["content"]["reply"], "خبر مربوط به بازی")
 
 
+    def test_diplomacy_participation_peek_returns_only_matching_queued_response(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {"Iran": {"eco": 100, "stab": 70, "money": 50,
+                               "region": "West"}},
+        }
+        ok, request = ai_response_gateway.create_internal_request(
+            "deepseek", "diplomacy", state, DummyEngine(),
+            task_input='{"public_event_metadata":{"category":"diplomacy"}}')
+        self.assertTrue(ok)
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        payload = {
+            "counterpart": "France",
+            "topic": "political consultation",
+            "proposal_summary": "A pending abstract political request.",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+        }
+        accepted, _ = ai_response_gateway.receive_provider_response(
+            "deepseek", "diplomacy", request["request_id"],
+            request["correlation_id"], payload)
+        self.assertTrue(accepted)
+        candidates = ai_response_gateway.pending_diplomacy_participation_responses()
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["request_id"], request["request_id"])
+        self.assertEqual(
+            candidates[0]["content"]["support_category"],
+            "direct_conflict_participation")
+
+    def test_diplomacy_participation_response_is_marked_only_for_correct_consumer(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {"Iran": {"eco": 100, "stab": 70, "money": 50,
+                               "region": "West"}},
+        }
+        ok, request = ai_response_gateway.create_internal_request(
+            "deepseek", "diplomacy", state, DummyEngine())
+        self.assertTrue(ok)
+        ai_manager.mark_workflow_processing("deepseek", request["request_id"])
+        payload = {
+            "counterpart": "France", "topic": "consultation",
+            "proposal_summary": "Pending political request.",
+            "request_direction": "ai_offers_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+        }
+        accepted, _ = ai_response_gateway.receive_provider_response(
+            "deepseek", "diplomacy", request["request_id"],
+            request["correlation_id"], payload)
+        self.assertTrue(accepted)
+        self.assertEqual(
+            ai_response_gateway.mark_staged_response_delivered(
+                request["request_id"], "world_news")[1],
+            "consumer_mismatch")
+        self.assertTrue(ai_response_gateway.mark_staged_response_delivered(
+            request["request_id"], "diplomacy_ui")[0])
+        self.assertEqual(
+            ai_response_gateway.pending_diplomacy_participation_responses(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
