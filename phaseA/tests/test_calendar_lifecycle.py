@@ -187,3 +187,16 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
             geopolitics.record_ai_agreement_decision(state, proposal["id"], "France", "accept", requesting_country="Brazil")
         self.assertEqual(proposal["accepted_by"], ["Iran"])
         self.assertEqual(proposal["status"], "pending")
+
+    def test_multilateral_ai_replay_remains_idempotent_after_another_party_responds(self):
+        state, proposal = self._multilateral_agreement_state()
+        first = geopolitics.record_ai_agreement_decision(
+            state, proposal["id"], "France", "accept", "France agrees.")
+        self.assertFalse(first.get("duplicate", False))
+        geopolitics.record_ai_agreement_decision(
+            state, proposal["id"], "Japan", "accept", "Japan agrees.")
+        replay = geopolitics.record_ai_agreement_decision(
+            state, proposal["id"], "France", "accept", "France agrees.")
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(proposal["status"], "accepted")
+        self.assertEqual(len(state["pact_records"]), 1)
