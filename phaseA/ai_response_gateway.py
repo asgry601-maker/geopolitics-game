@@ -185,7 +185,7 @@ def recover_pending_diplomatic_reviews(state, engine, limit=20):
                     original_id, "recovery_not_applicable")
                 result["skipped"] += 1
                 continue
-            task = AI_PARTICIPATION.build_independent_review_task(state, proposal)
+            task = ai_participation.build_independent_review_task(state, proposal)
             ok, replacement = create_internal_request(
                 "deepseek", "diplomacy", state, engine,
                 task_input=json.dumps(task, ensure_ascii=False,
