@@ -78,6 +78,38 @@ class AIContextAdapterTests(unittest.TestCase):
         }
         self.assertEqual(set(result.keys()), expected)
 
+    def test_explicitly_confidential_records_never_enter_public_ai_context(self):
+        self.state["agreement_proposals"] = [{
+            "id": "SECRET-AGREEMENT", "kind": "trade", "status": "pending",
+            "parties": ["Iran", "France"], "visibility_mode": "محرمانه",
+            "terms": {"details": "secret negotiation terms"},
+        }]
+        self.state["pact_records"] = [{
+            "id": "SECRET-PACT", "type": "trade", "status": "active",
+            "members": ["Iran", "France"], "visibility": "confidential",
+        }]
+        self.state["calendar_events"].append({
+            "id": "SECRET-MEETING", "category": "diplomatic",
+            "due_date": "2026-11-07", "status": "scheduled",
+            "visibility_mode": "private",
+        })
+        self.state["game_events"].append({
+            "id": "SECRET-EVENT", "category": "diplomacy", "country": "France",
+            "date": "2026-11-06", "status": "recorded", "severity": 3,
+            "public": False, "description": "private meeting details",
+        })
+
+        result = ai_context_adapter.build_public_context(self.state, FakeEngine)
+        encoded = repr(result)
+        for secret in ("SECRET-AGREEMENT", "SECRET-PACT", "SECRET-MEETING",
+                       "SECRET-EVENT", "secret negotiation terms",
+                       "private meeting details"):
+            self.assertNotIn(secret, encoded)
+        self.assertEqual(result["active_diplomatic_topics"], [])
+        self.assertEqual(result["upcoming_calendar_events"], [])
+        self.assertEqual(
+            [item["id"] for item in result["public_events"]], ["EV-000001"])
+
     def test_does_not_expose_military_or_private_conversation_data(self):
         result = ai_context_adapter.build_public_context(self.state, FakeEngine)
         encoded = repr(result)
