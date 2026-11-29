@@ -7,7 +7,9 @@ Python 3.8 compatible; standard library only.
 """
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 import threading
 import time
 from collections import deque
@@ -242,6 +244,8 @@ def poll_messages(recipient, limit=10):
             message["status"] = "received"
             message["received_at"] = now
             results.append(dict(message))
+        if results:
+            _persist_state_locked()
     return results
 
 
@@ -260,6 +264,7 @@ def acknowledge_message(recipient, message_id, status="processed"):
                 message["status"] = status
                 _record_event("inter_ai_message_" + status, recipient,
                               message.get("sender"))
+                _persist_state_locked()
                 return True
     return False
 
@@ -532,6 +537,16 @@ _CAPACITY_REJECTIONS = {"global": 0, "provider": 0}
 _REQUESTS = {}
 _DEAD_LETTER_LIMIT = 200
 _DEAD_LETTERS = deque(maxlen=_DEAD_LETTER_LIMIT)
+_PERSISTENCE_SCHEMA_VERSION = 1
+_PERSISTENCE_LOCK = threading.Lock()
+_PERSISTENCE_PATH = os.environ.get(
+    "GEO_AI_WORKFLOW_STATE_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "ai_workflow_state.json")
+)
+_PERSISTENCE_STATUS = {
+    "enabled": True, "last_save": None, "last_load": None,
+    "last_error": None, "loaded_requests": 0, "loaded_dead_letters": 0,
+}
 
 def _finish_current_attempt_locked(request, outcome, now, error=None):
     """Close the latest attempt using safe outcome metadata only."""
@@ -733,7 +748,10 @@ def _expire_requests_locked(now):
         _record_event("ai_request_stalled_requeued", detail=request_id)
     for request_id in failed_stalled:
         _record_event("ai_request_stalled_failed", detail=request_id)
-    return len(expired) + len(newly_expired) + len(recovered) + len(failed_stalled)
+    changed = len(expired) + len(newly_expired) + len(recovered) + len(failed_stalled)
+    if changed:
+        _persist_state_locked()
+    return changed
 
 
 def _copy_workflow_request(request):
@@ -851,6 +869,7 @@ def create_workflow_request(sender, sender_role, recipient, recipient_role,
             return False, "mailbox_full"
         _REQUESTS[request_id] = request
         _MESSAGES.append(message)
+        _persist_state_locked()
     _record_event("ai_request_queued", sender,
                   "%s -> %s" % (sender_role, recipient_role))
     return True, _copy_workflow_request(request)
@@ -889,6 +908,7 @@ def mark_workflow_processing(provider, request_id):
             history[-1]["started_at"] = now
             history[-1]["outcome"] = "processing"
         request["updated_at"] = now
+        _persist_state_locked()
     _record_event("ai_request_processing", provider, str(request_id))
     return True, None
 
@@ -927,12 +947,14 @@ def submit_workflow_response(provider, role, correlation_id, payload):
             request["updated_at"] = now
             _finish_current_attempt_locked(request, "failed", now, request["error"])
             _archive_terminal_request_locked(request, now)
+            _persist_state_locked()
             _record_event("ai_response_rejected", provider, reason)
             return False, reason
         request["response"] = payload
         request["status"] = "completed"
         request["updated_at"] = now
         _finish_current_attempt_locked(request, "succeeded", now)
+        _persist_state_locked()
     _record_event("ai_response_accepted", provider,
                   "%s:%s" % (role, correlation_id[:24]))
     return True, dict(request)
@@ -978,6 +1000,7 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
         if request.get("status") == "failed":
             _finish_current_attempt_locked(request, "failed", now, error)
         _archive_terminal_request_locked(request, now)
+        _persist_state_locked()
     _record_event("ai_request_retry" if request.get("status") == "queued"
                   else "ai_request_failed", provider, str(error)[:120])
     return True, None
@@ -1058,6 +1081,193 @@ def workflow_snapshot(limit=50):
             "capacity": capacity, "ttl_seconds": _REQUEST_TTL_SECONDS}
 
 
+def _persistence_request_record(request):
+    """Build a strict allowlist record; prompts, responses and raw errors never persist."""
+    return {
+        "request_id": request.get("request_id"),
+        "sender": request.get("sender"),
+        "sender_role": request.get("sender_role"),
+        "recipient": request.get("recipient"),
+        "recipient_role": request.get("recipient_role"),
+        "status": request.get("status"),
+        "priority": request.get("priority", 50),
+        "created_at": request.get("created_at"),
+        "updated_at": request.get("updated_at"),
+        "deadline": request.get("deadline"),
+        "timeout_seconds": request.get("timeout_seconds", 180),
+        "retry_count": request.get("retry_count", 0),
+        "attempt_history": [
+            {
+                "attempt": item.get("attempt"),
+                "queued_at": item.get("queued_at"),
+                "started_at": item.get("started_at"),
+                "finished_at": item.get("finished_at"),
+                "outcome": item.get("outcome"),
+                "error_code": _dead_letter_error_code(item.get("error_code"))
+                    if item.get("error_code") else None,
+            } for item in request.get("attempt_history", [])[-3:]
+        ],
+        "error_code": _dead_letter_error_code(request.get("error"))
+            if request.get("error") else None,
+    }
+
+
+def _persistence_dead_letter_record(item):
+    """Return only allowlisted dead-letter metadata."""
+    record = {
+        "request_id": item.get("request_id"),
+        "recipient": item.get("recipient"),
+        "role": item.get("role"),
+        "status": item.get("status"),
+        "created_at": item.get("created_at"),
+        "closed_at": item.get("closed_at"),
+        "retry_count": item.get("retry_count", 0),
+        "priority": item.get("priority", 50),
+        "error_code": _dead_letter_error_code(item.get("error_code")),
+        "attempt_history": [],
+    }
+    for attempt in item.get("attempt_history", [])[-3:]:
+        record["attempt_history"].append({
+            "attempt": attempt.get("attempt"),
+            "queued_at": attempt.get("queued_at"),
+            "started_at": attempt.get("started_at"),
+            "finished_at": attempt.get("finished_at"),
+            "outcome": attempt.get("outcome"),
+            "error_code": _dead_letter_error_code(attempt.get("error_code"))
+                if attempt.get("error_code") else None,
+        })
+    return record
+
+
+def _persist_state_locked():
+    """Atomically save bounded, non-sensitive workflow metadata while _LOCK is held."""
+    if not _PERSISTENCE_STATUS.get("enabled"):
+        return False
+    payload = {
+        "schema_version": _PERSISTENCE_SCHEMA_VERSION,
+        "updated_at": time.time(),
+        "requests": [
+            _persistence_request_record(item)
+            for item in sorted(_REQUESTS.values(),
+                               key=lambda value: value.get("created_at", 0))[-_REQUEST_LIMIT:]
+        ],
+        "dead_letters": [
+            _persistence_dead_letter_record(item)
+            for item in list(_DEAD_LETTERS)[-_DEAD_LETTER_LIMIT:]
+        ],
+        "stalled_recoveries": int(_STALLED_RECOVERIES),
+        "capacity_rejections": {
+            "global": int(_CAPACITY_REJECTIONS.get("global", 0)),
+            "provider": int(_CAPACITY_REJECTIONS.get("provider", 0)),
+        },
+    }
+    path = _PERSISTENCE_PATH
+    directory = os.path.dirname(os.path.abspath(path))
+    temp_path = None
+    try:
+        with _PERSISTENCE_LOCK:
+            if not os.path.isdir(directory):
+                os.makedirs(directory)
+            handle = tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=directory,
+                prefix=".ai-workflow-", suffix=".tmp", delete=False
+            )
+            temp_path = handle.name
+            try:
+                json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+                handle.flush()
+                os.fsync(handle.fileno())
+            finally:
+                handle.close()
+            os.replace(temp_path, path)
+            temp_path = None
+            _PERSISTENCE_STATUS["last_save"] = time.time()
+            _PERSISTENCE_STATUS["last_error"] = None
+        return True
+    except (IOError, OSError, ValueError, TypeError):
+        _PERSISTENCE_STATUS["last_error"] = "write_failed"
+        return False
+    finally:
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+
+
+def configure_persistence(path=None, load=True):
+    """Configure a test/runtime path and optionally restore metadata safely."""
+    global _PERSISTENCE_PATH, _STALLED_RECOVERIES
+    with _LOCK:
+        if path is not None:
+            _PERSISTENCE_PATH = os.path.abspath(path)
+        if not load:
+            return persistence_snapshot()
+        try:
+            with _PERSISTENCE_LOCK:
+                with open(_PERSISTENCE_PATH, "r", encoding="utf-8") as handle:
+                    payload = json.load(handle)
+            if not isinstance(payload, dict) or payload.get("schema_version") != _PERSISTENCE_SCHEMA_VERSION:
+                raise ValueError("unsupported_schema")
+            requests = payload.get("requests", [])
+            dead_letters = payload.get("dead_letters", [])
+            if not isinstance(requests, list) or not isinstance(dead_letters, list):
+                raise ValueError("invalid_state")
+            _REQUESTS.clear()
+            _MESSAGES.clear()
+            _DEAD_LETTERS.clear()
+            for record in requests[-_REQUEST_LIMIT:]:
+                if not isinstance(record, dict) or not record.get("request_id"):
+                    continue
+                restored = dict(record)
+                restored["attempt_history"] = [
+                    dict(item) for item in record.get("attempt_history", [])[-3:]
+                    if isinstance(item, dict)
+                ]
+                restored["correlation_id"] = None
+                restored["mailbox_message_id"] = None
+                restored["processing_started_at"] = None
+                restored["response"] = None
+                restored["task_metadata"] = {}
+                restored["error"] = restored.pop("error_code", None)
+                if restored.get("status") in ("queued", "processing"):
+                    now = time.time()
+                    _finish_current_attempt_locked(restored, "failed", now, "server_restarted")
+                    restored["status"] = "failed"
+                    restored["updated_at"] = now
+                    restored["error"] = "server_restarted"
+                    _archive_terminal_request_locked(restored, now)
+                _REQUESTS[restored["request_id"]] = restored
+            for record in dead_letters[-_DEAD_LETTER_LIMIT:]:
+                if isinstance(record, dict) and record.get("request_id"):
+                    _DEAD_LETTERS.append(_persistence_dead_letter_record(record))
+            _STALLED_RECOVERIES = max(0, int(payload.get("stalled_recoveries", 0)))
+            rejection = payload.get("capacity_rejections", {})
+            _CAPACITY_REJECTIONS["global"] = max(0, int(rejection.get("global", 0)))
+            _CAPACITY_REJECTIONS["provider"] = max(0, int(rejection.get("provider", 0)))
+            _PERSISTENCE_STATUS["last_load"] = time.time()
+            _PERSISTENCE_STATUS["loaded_requests"] = len(_REQUESTS)
+            _PERSISTENCE_STATUS["loaded_dead_letters"] = len(_DEAD_LETTERS)
+            _PERSISTENCE_STATUS["last_error"] = None
+            # Rewrite once to record requests interrupted by a previous shutdown.
+            _persist_state_locked()
+        except IOError:
+            _PERSISTENCE_STATUS["last_load"] = time.time()
+            _PERSISTENCE_STATUS["last_error"] = None
+        except (ValueError, TypeError, KeyError, OSError):
+            _PERSISTENCE_STATUS["last_load"] = time.time()
+            _PERSISTENCE_STATUS["last_error"] = "load_failed"
+        return persistence_snapshot()
+
+
+def persistence_snapshot():
+    """Expose only safe persistence health metadata."""
+    with _LOCK:
+        return dict(_PERSISTENCE_STATUS, path_configured=bool(_PERSISTENCE_PATH))
+
+
+
+
 # Shared, role-filtered game context. Callers must pass already-public,
 # summarized data; the manager never receives raw save files or credentials.
 _CONTEXT_MAX_BYTES = 65536
@@ -1092,6 +1302,8 @@ _CONTEXT_FIELDS_BY_ROLE = {
         "active_diplomatic_topics", "public_events", "upcoming_calendar_events",
     ),
 }
+
+configure_persistence()
 
 _CONTEXT_ALLOWED_FIELDS = set(
     field for fields in _CONTEXT_FIELDS_BY_ROLE.values() for field in fields
