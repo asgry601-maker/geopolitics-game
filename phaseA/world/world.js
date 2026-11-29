@@ -3541,7 +3541,7 @@ function renderInbox() {
     if(offer.status==="pending" && !chat) participationHtml += '<button type="button" class="aiInitiativeChatStart" data-initiative-id="'+dashEsc(offer.id)+'">شروع گفت‌وگوی زنده</button>';
     if(chat){
       if(chat.pending_request_id && !AI_CHAT_POLLING[chat.id]) {
-        window.setTimeout(function(){pollAiDiplomaticChat(chat.id,150);},0);
+        (function(conversationId){window.setTimeout(function(){pollAiDiplomaticChat(conversationId,150);},0);})(chat.id);
       }
       participationHtml += '<div class="aiDiplomaticChat" data-chat-id="'+dashEsc(chat.id)+'"><div class="aiDiplomaticChatLog">';
       var chatMessages=chat.messages||[];
