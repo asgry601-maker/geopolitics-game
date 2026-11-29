@@ -233,5 +233,45 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertNotIn("message", result)
 
 
+    def test_provider_circuit_opens_after_repeated_failures_and_recovers(self):
+        import provider_resilience
+        provider_resilience.reset()
+        for unused in range(2):
+            self.assertEqual(provider_resilience.allow_request("deepseek"), (True, None))
+            provider_resilience.record_failure("deepseek", "network_timeout")
+        self.assertEqual(provider_resilience.snapshot()["deepseek"]["state"], "closed")
+        provider_resilience.record_failure("deepseek", "network_timeout", now=100.0)
+        self.assertEqual(provider_resilience.snapshot()["deepseek"]["state"], "open")
+        self.assertEqual(provider_resilience.allow_request("deepseek", now=110.0),
+                         (False, "circuit_open"))
+        self.assertEqual(provider_resilience.allow_request("deepseek", now=131.0),
+                         (True, None))
+        self.assertEqual(provider_resilience.allow_request("deepseek", now=132.0),
+                         (False, "circuit_probe_in_progress"))
+        provider_resilience.record_success("deepseek")
+        self.assertEqual(provider_resilience.snapshot()["deepseek"]["state"], "closed")
+        self.assertEqual(provider_resilience.snapshot()["deepseek"]["failures"], 0)
+
+    def test_provider_circuits_are_isolated(self):
+        import provider_resilience
+        provider_resilience.reset()
+        for unused in range(3):
+            provider_resilience.record_failure("gemini", "network_error")
+        self.assertEqual(provider_resilience.snapshot()["gemini"]["state"], "open")
+        self.assertEqual(provider_resilience.allow_request("deepseek"), (True, None))
+        self.assertEqual(provider_resilience.allow_request("openai"), (True, None))
+
+    def test_process_pending_defers_without_consuming_messages_when_circuit_open(self):
+        import ai_manager
+        import provider_resilience
+        provider_resilience.reset("deepseek")
+        for unused in range(3):
+            provider_resilience.record_failure("deepseek", "network_error")
+        before = ai_manager.mailbox_snapshot()["counts"]["pending"]
+        result = ai_provider_adapters.process_pending("deepseek", limit=1)
+        after = ai_manager.mailbox_snapshot()["counts"]["pending"]
+        self.assertEqual(result["circuit"], "circuit_open")
+        self.assertEqual(before, after)
+
 if __name__ == "__main__":
     unittest.main()
