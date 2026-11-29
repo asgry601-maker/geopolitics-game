@@ -309,6 +309,24 @@ select, input[type=text] { background: #101a2e; color: #dce4f2; border: 1px soli
  .aiDiplomaticDecisionRow { flex-direction:row; }
  .aiDiplomaticDecisionRow button { font-size:11px; padding:7px 4px; }
 }
+
+/* پنل مدیریت اتصال هوش مصنوعی؛ سبک و سازگار با مرورگرهای قدیمی */
+#aiManagerPanel { position:absolute; z-index:24; top:68px; right:12px; width:340px; max-width:calc(100% - 24px);
+  max-height:calc(100% - 90px); overflow:auto; display:none; direction:rtl; background:rgba(10,18,32,.97);
+  border:1px solid #36577f; border-radius:12px; padding:12px; box-shadow:0 8px 28px rgba(0,0,0,.45); }
+#aiManagerPanel.open { display:block; }
+.aiManagerHead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.aiManagerHead h3 { margin:0; color:#f2d28a; font-size:15px; }
+.aiManagerCard { border:1px solid #263d5c; background:#101c30; border-radius:9px; padding:9px; margin:8px 0; }
+.aiManagerCard strong { color:#e6edf8; }
+.aiManagerMeta { color:#aebbd0; font-size:11px; line-height:1.8; margin:4px 0 7px; overflow-wrap:anywhere; }
+.aiManagerState { display:inline-block; border-radius:12px; padding:2px 8px; font-size:11px; margin-right:5px; background:#303b4d; color:#dce4f2; }
+.aiManagerState.online { background:#174c36; color:#9df0bd; }
+.aiManagerState.error { background:#5a2930; color:#ffc0c0; }
+.aiManagerActions { display:flex; gap:6px; }
+.aiManagerActions button { flex:1; font-size:11px; padding:6px; }
+#aiManagerNote { color:#aebbd0; font-size:11px; line-height:1.8; }
+@media (max-width:600px) { #aiManagerPanel { top:112px; right:6px; width:calc(100% - 12px); } }
 </style>
 </head>
 <body>
@@ -355,13 +373,19 @@ select, input[type=text] { background: #101a2e; color: #dce4f2; border: 1px soli
         <span id="gameClockText" class="clockDate">📅 — | 🕒 —</span>
         <button id="btn5h" class="primary" title="جلو رفتن دقیقاً پنج ساعت">⏩ ۵ ساعت</button>
         <button id="btnEnd" class="warn" title="جلو رفتن دقیقاً ۲۴ ساعت">☀️ یک روز کامل</button>
-        <button id="btnInbox" type="button" title="صندوق پیام‌ها" aria-expanded="false">✉️ پیام‌ها <span id="inboxUnreadCount" class="inboxUnreadCount" style="display:none"></span></button>
+        <button id="btnInbox" type="button" title="صندوق پیام‌ها" aria-expanded="false">✉️ پیام‌ها <span id="inboxUnreadCount" class="inboxUnreadCount" style="display:none"></span></button>\n        <button id="btnAIManager" type="button" aria-expanded="false">🤖 مدیریت هوش مصنوعی</button>
       </div>
     </div>
     <div id="inboxPanel" class="inboxPanel" hidden>
       <div class="inboxPanelHead"><h3>✉️ صندوق پیام‌ها</h3><button type="button" id="btnInboxClose">بستن</button></div>
       <div class="inboxPanelNote">درخواست‌ها، پیشنهادها و پیام‌های کشورهای دیگر در اینجا جمع‌آوری می‌شوند تا اعلان‌های دیپلماتیک باعث شلوغی صفحه اصلی نشوند.</div>
       <div id="inboxList" class="inboxList"><div class="inboxEmpty">در حال بارگذاری پیام‌ها…</div></div>
+    </div>
+    <div id="aiManagerPanel" aria-label="مدیریت هوش مصنوعی">
+      <div class="aiManagerHead"><h3>🤖 وضعیت اتصال هوش مصنوعی</h3><button type="button" id="btnAIManagerClose">بستن</button></div>
+      <div id="aiManagerNote" aria-live="polite">برای مشاهده وضعیت، «به‌روزرسانی» را بزن. آزمایش اتصال فقط با درخواست خودت اجرا می‌شود و ممکن است از سرویس ارائه‌دهنده استفاده کند.</div>
+      <div class="aiManagerActions"><button type="button" id="btnAIManagerRefresh">↻ به‌روزرسانی وضعیت</button></div>
+      <div id="aiManagerProviders"><div class="aiManagerCard">وضعیت هنوز دریافت نشده است.</div></div>
     </div>
     <div id="eventPanel" aria-hidden="true">
       <div class="eventPanelHead"><h2>مرکز رویدادها</h2><span class="badge">فاز B</span></div>
