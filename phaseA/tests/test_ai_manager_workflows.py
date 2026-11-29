@@ -306,6 +306,15 @@ class WorkflowLifecycleTests(unittest.TestCase):
             ai_manager._DEAD_LETTER_LIMIT = old_limit
 
 
+    def test_request_return_values_do_not_share_attempt_history(self):
+        request = self.create_request()
+        request["attempt_history"][0]["outcome"] = "tampered"
+        current = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(current["attempt_history"][0]["outcome"], "queued")
+        current["attempt_history"][0]["outcome"] = "changed-again"
+        fresh = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(fresh["attempt_history"][0]["outcome"], "queued")
+
     def test_attempt_history_tracks_each_retry_until_terminal_failure(self):
         request = self.create_request(timeout=300)
         for attempt in range(3):
