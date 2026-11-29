@@ -13,6 +13,7 @@ class WorkflowLifecycleTests(unittest.TestCase):
         with ai_manager._LOCK:
             ai_manager._REQUESTS.clear()
             ai_manager._MESSAGES.clear()
+            ai_manager._STALLED_RECOVERIES = 0
 
     def create_request(self, timeout=60):
         ok, request = ai_manager.create_workflow_request(
@@ -106,6 +107,54 @@ class WorkflowLifecycleTests(unittest.TestCase):
         self.assertEqual(snapshot["capacity"]["global_limit"], ai_manager._REQUEST_LIMIT)
         self.assertEqual(snapshot["capacity"]["providers"]["deepseek"]["queued"], 1)
         self.assertNotIn("content", snapshot["capacity"])
+
+    def test_stalled_processing_request_is_requeued_with_new_correlation(self):
+        request = self.create_request(timeout=300)
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        with ai_manager._LOCK:
+            ai_manager._REQUESTS[request["request_id"]]["processing_started_at"] = (
+                time.time() - ai_manager._PROCESSING_LEASE_SECONDS - 1)
+        recovered = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(recovered["status"], "queued")
+        self.assertEqual(recovered["retry_count"], 1)
+        self.assertNotEqual(recovered["correlation_id"], request["correlation_id"])
+        message = next(item for item in ai_manager._MESSAGES
+                       if item["id"] == request["mailbox_message_id"])
+        self.assertEqual(message["status"], "pending")
+        self.assertEqual(message["correlation_id"], recovered["correlation_id"])
+        late = ai_manager.submit_workflow_response(
+            "deepseek", "player_chat", request["correlation_id"],
+            {"reply": "late response"})
+        self.assertEqual(late, (False, "request_not_found"))
+
+    def test_stalled_request_after_retry_limit_is_closed(self):
+        request = self.create_request(timeout=300)
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        with ai_manager._LOCK:
+            stored = ai_manager._REQUESTS[request["request_id"]]
+            stored["retry_count"] = 2
+            stored["processing_started_at"] = (
+                time.time() - ai_manager._PROCESSING_LEASE_SECONDS - 1)
+        closed = ai_manager.get_workflow_request(request["request_id"])
+        self.assertEqual(closed["status"], "failed")
+        self.assertEqual(closed["error"], "worker_stalled")
+
+    def test_retry_rotates_correlation_to_reject_late_attempt(self):
+        request = self.create_request(timeout=300)
+        self.assertTrue(ai_manager.mark_workflow_processing(
+            "deepseek", request["request_id"])[0])
+        ok, reason = ai_manager.fail_workflow_request(
+            "deepseek", request["request_id"], "network_timeout",
+            retryable=True)
+        self.assertTrue(ok, reason)
+        current = ai_manager.get_workflow_request(request["request_id"])
+        self.assertNotEqual(current["correlation_id"], request["correlation_id"])
+        late = ai_manager.submit_workflow_response(
+            "deepseek", "player_chat", request["correlation_id"],
+            {"reply": "late response"})
+        self.assertEqual(late, (False, "request_not_found"))
 
     def test_processing_claim_is_single_transition(self):
         request = self.create_request()
