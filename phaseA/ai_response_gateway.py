@@ -534,6 +534,26 @@ def delivery_snapshot():
         }
 
 
+
+def has_pending_meeting_review_response(meeting_id, reviewing_country):
+    """Return whether an undelivered staged response already exists for this party."""
+    now = time.time()
+    with _LOCK:
+        _prune_staged_locked(now)
+        for item in _STAGED.values():
+            content = item.get("content") if isinstance(item, dict) else None
+            if (item.get("provider") == "deepseek"
+                    and item.get("role") == "diplomacy"
+                    and item.get("consumer") == "diplomacy_ui"
+                    and item.get("status") == "staged"
+                    and item.get("delivery_status") == "queued"
+                    and isinstance(content, dict)
+                    and content.get("meeting_id") == meeting_id
+                    and content.get("reviewing_country") == reviewing_country):
+                return True
+    return False
+
+
 def pending_diplomacy_participation_responses(limit=10):
     """Read-only peek at queued DeepSeek diplomacy participation proposals."""
     try:
