@@ -47,6 +47,36 @@ class EventDispatcherTests(unittest.TestCase):
         self.assertNotIn("private details", encoded)
         self.assertNotIn("military", encoded)
 
+    def test_private_and_session_linked_events_never_enter_ai_queues(self):
+        self.state["conversation_sessions"] = [
+            {"id": "SESSION-PRIVATE", "visibility_mode": "confidential"},
+            {"id": "SESSION-PUBLIC", "visibility_mode": "public"},
+        ]
+        self.state["game_events"].extend([
+            {"id": "EV-PRIVATE", "category": "diplomacy",
+             "visibility_mode": "private", "country": "Japan"},
+            {"id": "EV-NESTED-PRIVATE", "category": "trade",
+             "details": {"visibility_mode": "محرمانه"}, "country": "France"},
+            {"id": "EV-SESSION-PRIVATE", "category": "political",
+             "linked_session_id": "SESSION-PRIVATE", "country": "Germany"},
+            {"id": "EV-SESSION-MISSING", "category": "trade",
+             "linked_session_id": "SESSION-MISSING", "country": "Italy"},
+            {"id": "EV-SESSION-PUBLIC", "category": "trade",
+             "linked_session_id": "SESSION-PUBLIC", "country": "Spain"},
+        ])
+
+        result = dispatcher.dispatch_state_events(self.state)
+        self.assertEqual(result["accepted"], 9)
+        queued = []
+        for role in ("diplomacy", "world_reactions", "news_chat"):
+            queued.extend(dispatcher.pending_events("deepseek", role))
+        event_ids = set(item["event"]["event_id"] for item in queued)
+        self.assertIn("EV-SESSION-PUBLIC", event_ids)
+        self.assertNotIn("EV-PRIVATE", event_ids)
+        self.assertNotIn("EV-NESTED-PRIVATE", event_ids)
+        self.assertNotIn("EV-SESSION-PRIVATE", event_ids)
+        self.assertNotIn("EV-SESSION-MISSING", event_ids)
+
     def test_role_isolation_and_acknowledgement(self):
         dispatcher.dispatch_state_events(self.state)
         item = dispatcher.pending_events("deepseek", "diplomacy")[0]
