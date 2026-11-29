@@ -3965,6 +3965,40 @@ function renderAIWorkflowMonitor(data) {
   }
 }
 
+function renderAIDeadLetters(data) {
+  var summary = el("aiDeadLetterSummary"), list = el("aiDeadLetterList");
+  if (!summary || !list) return;
+  var archive = (data && data.dead_letters) || {};
+  var records = archive.records || [];
+  summary.textContent = "ثبت‌شده: " + (archive.count || 0) +
+    " مورد · ظرفیت بایگانی: " + (archive.max_entries || 200);
+  while (list.firstChild) list.removeChild(list.firstChild);
+  if (!records.length) { list.textContent = "بایگانی خالی است؛ خطای نهایی ثبت نشده."; return; }
+  var statusLabels = { failed: "ناموفق", expired: "منقضی" };
+  var errorLabels = {
+    worker_stalled: "توقف پردازش", network_timeout: "مهلت اتصال تمام شد",
+    provider_timeout: "مهلت پاسخ ارائه‌دهنده تمام شد",
+    provider_unavailable: "ارائه‌دهنده در دسترس نبود",
+    rate_limited: "محدودیت تعداد درخواست", circuit_open: "مدار محافظ فعال شد",
+    request_expired: "مهلت درخواست تمام شد", invalid_response: "پاسخ نامعتبر",
+    provider_error: "خطای ارائه‌دهنده"
+  };
+  var i, item, row;
+  for (i = 0; i < records.length && i < 5; i++) {
+    item = records[i];
+    row = document.createElement("div");
+    row.style.borderTop = "1px solid #263d5c";
+    row.style.paddingTop = "5px";
+    row.style.marginTop = "5px";
+    row.textContent = (item.recipient || "نامشخص") + " / " +
+      (item.role || "نقش نامشخص") + " — " +
+      (statusLabels[item.status] || "وضعیت نامشخص") +
+      " · " + (errorLabels[item.error_code] || "خطای ثبت‌شده") +
+      " · تلاش مجدد: " + (item.retry_count || 0);
+    list.appendChild(row);
+  }
+}
+
 function refreshAIProviderStatus() {
   var note = el("aiManagerNote");
   if (note) note.textContent = "در حال دریافت وضعیت اتصال و چرخه درخواست‌ها…";
@@ -3973,6 +4007,12 @@ function refreshAIProviderStatus() {
     if (note) note.textContent = "وضعیت از سرور محلی خوانده شد. آزمایش اتصال فقط با درخواست دستی تو انجام می‌شود.";
     getJSON("api/ai/requests?limit=8", function (workflowData) {
       renderAIWorkflowMonitor({ workflow: workflowData.workflow, health: data });
+      getJSON("api/ai/dead-letters?limit=5", function (deadLetterData) {
+        renderAIDeadLetters(deadLetterData);
+      }, function () {
+        var deadList = el("aiDeadLetterList");
+        if (deadList) deadList.textContent = "دریافت بایگانی خطاها ناموفق بود.";
+      });
     }, function () {
       var summary = el("aiWorkflowSummary");
       if (summary) summary.textContent = "وضعیت اتصال دریافت شد؛ دریافت چرخه درخواست‌ها ناموفق بود.";
