@@ -3823,6 +3823,7 @@ var AI_PROVIDER_LABELS = {
   deepseek: "DeepSeek · دیپلماسی و گفت‌وگو"
 };
 var AI_PROVIDER_BUSY = {};
+var AI_MANAGER_REFRESH_TIMER = null;
 
 function aiProviderStatusLabel(status) {
   var labels = {
@@ -3988,10 +3989,19 @@ function bindAIManager() {
     var opening = !panel.className || panel.className.indexOf("open") < 0;
     panel.className = opening ? "open" : "";
     openBtn.setAttribute("aria-expanded", opening ? "true" : "false");
-    if (opening) refreshAIProviderStatus();
+    if (opening) {
+      refreshAIProviderStatus();
+      if (AI_MANAGER_REFRESH_TIMER) window.clearInterval(AI_MANAGER_REFRESH_TIMER);
+      AI_MANAGER_REFRESH_TIMER = window.setInterval(function () {
+        if (panel.className && panel.className.indexOf("open") >= 0) {
+          refreshAIProviderStatus();
+        }
+      }, 5000);
+    }
   };
   if (closeBtn && panel) closeBtn.onclick = function () {
     panel.className = "";
+    if (AI_MANAGER_REFRESH_TIMER) { window.clearInterval(AI_MANAGER_REFRESH_TIMER); AI_MANAGER_REFRESH_TIMER = null; }
     if (openBtn) openBtn.setAttribute("aria-expanded", "false");
   };
   if (refreshBtn) refreshBtn.onclick = refreshAIProviderStatus;
