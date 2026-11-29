@@ -34,7 +34,7 @@ class ScopeGuardTests(unittest.TestCase):
 class GatewayTests(unittest.TestCase):
     def test_request_scope_and_response_staging(self):
         ok, request = ai_response_gateway.create_player_request(
-            "game_engine", "game_runtime", "deepseek", "player_chat",
+            "deepseek", "player_chat",
             "وضعیت اقتصاد کشورم چطوره؟",
             {"game_active": True, "player_country": "Iran"})
         self.assertTrue(ok)
@@ -59,7 +59,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_game_chat_response_delivered_only_to_game_chat_consumer(self):
         ok, request = ai_response_gateway.create_player_request(
-            "ignored", "ignored", "deepseek", "player_chat",
+            "deepseek", "player_chat",
             "وضعیت اقتصاد کشورم در بازی چطور است؟", {"game_active": True})
         self.assertTrue(ok)
         ai_manager.mark_workflow_processing("deepseek", request["request_id"])
