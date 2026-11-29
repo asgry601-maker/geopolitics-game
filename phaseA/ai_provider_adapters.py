@@ -360,7 +360,9 @@ def process_pending(provider, limit=5, transport=None):
         return {"processed": 0, "failed": 0, "deferred": 0,
                 "circuit": circuit_reason, "items": []}
 
-    messages = ai_manager.poll_messages(provider, count)
+    # Process one item per cycle: if it fails and opens the circuit, no other
+    # already-received messages are stranded in the mailbox as unacknowledged.
+    messages = ai_manager.poll_messages(provider, 1)
     result = {"processed": 0, "failed": 0, "deferred": 0, "items": []}
     for message in messages:
         envelope = message.get("content", {})
