@@ -803,14 +803,45 @@ def set_chat_pending_request(state, conversation_id, request_id):
 
 
 def record_ai_chat_reply(state, conversation_id, request_id, reply):
+    """Commit a provider reply only while its original diplomatic source is valid."""
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
     if not isinstance(reply, str) or not reply.strip() or len(reply) > 4000:
         raise ValueError("invalid_ai_reply")
     for item in state.get("ai_diplomatic_conversations", []):
         if isinstance(item, dict) and item.get("id") == conversation_id:
+            if item.get("player_country") != state.get("player"):
+                raise ValueError("conversation_player_mismatch")
             if item.get("pending_request_id") != request_id:
                 raise ValueError("chat_request_mismatch")
             if item.get("status") != "open":
                 raise ValueError("conversation_closed")
+            conversation_type = item.get("conversation_type")
+            if conversation_type == "conflict_proposal":
+                source = next((entry for entry in _records(state)
+                               if isinstance(entry, dict)
+                               and entry.get("id") == item.get("proposal_id")), None)
+                if (source is None or source.get("status") != "pending"
+                        or source.get("recipient") != state.get("player")
+                        or source.get("initiator") != item.get("ai_country")):
+                    raise ValueError("proposal_not_pending")
+            elif conversation_type == "inbox_message":
+                source = next((message for message in state.get("inbox_messages", [])
+                               if isinstance(message, dict)
+                               and message.get("id") == item.get("inbox_message_id")), None)
+                if (source is None
+                        or source.get("sender_country") != item.get("ai_country")
+                        or source.get("response_allowed") is not True
+                        or source.get("message_type") not in _INBOX_CHAT_TYPES):
+                    raise ValueError("inbox_request_not_available")
+            else:
+                source = next((offer for offer in state.get("ai_diplomatic_initiatives", [])
+                               if isinstance(offer, dict)
+                               and offer.get("id") == item.get("initiative_id")), None)
+                if (source is None or source.get("status") != "pending"
+                        or source.get("initiator") != item.get("ai_country")
+                        or source.get("recipient") != state.get("player")):
+                    raise ValueError("initiative_not_pending")
             item.setdefault("messages", []).append({
                 "id": uuid.uuid4().hex[:12], "sender": "ai",
                 "country": item.get("ai_country"), "text": reply.strip(),
