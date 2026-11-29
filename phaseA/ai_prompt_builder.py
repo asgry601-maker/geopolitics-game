@@ -9,7 +9,7 @@ from __future__ import unicode_literals
 
 import json
 
-PROMPT_VERSION = "1.2.0"
+PROMPT_VERSION = "1.3.0"
 MAX_CONTEXT_BYTES = 12000
 MAX_USER_TEXT_CHARS = 4000
 
@@ -45,7 +45,7 @@ _ROLE_RULES = {
         "broad security-policy proposals, and diplomatic requests/offers for "
         "non-operational support during an existing conflict. You may assess a diplomatic request for a country to become a direct participant "
         "in the game's conflict, in either direction (player asks AI country or AI "
-        "country asks player). This is only a high-level political decision; record "
+        "country asks player). This applies to all AI-controlled countries and to multilateral diplomatic coordination among allies; each country must have its own explicit pending, accepted or declined position, and alliance membership alone is not consent. This is only a high-level political decision; record "
         "whether it is pending, accepted or declined, without describing any attack "
         "or military execution. Other permitted support includes political backing, "
         "mediation, ceasefire advocacy, humanitarian assistance and civilian "
