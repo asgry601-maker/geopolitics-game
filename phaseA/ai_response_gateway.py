@@ -114,6 +114,19 @@ def create_internal_request(provider, role, state, engine, task_input=None,
     context_ok, public_context = _trusted_public_context(state, engine)
     if not context_ok:
         return False, public_context
+    # Independent country reviews must not receive the aggregate diplomacy
+    # context (which contains summaries of every country and active topics).
+    # Their task payload already contains the requesting country and the
+    # reviewer's own bounded context, so keep the shared context empty.
+    if isinstance(task_input, str):
+        try:
+            import json
+            isolated_task = json.loads(task_input)
+        except (TypeError, ValueError):
+            isolated_task = None
+        if (isinstance(isolated_task, dict)
+                and isolated_task.get("task") == "independent_diplomatic_review"):
+            public_context = {}
     import ai_prompt_builder
     prompt_ok, prompt = ai_prompt_builder.build_prompt(
         provider, role, task_input, public_context)
