@@ -78,6 +78,70 @@ class GatewayTests(unittest.TestCase):
         self.assertNotIn(
             "private_negotiation_notes", user_data["game_context"])
 
+    def test_trusted_player_request_builds_context_from_server_state(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {"Iran": {
+                "eco": 100, "stab": 70, "money": 50, "region": "West"
+            }},
+            "private_negotiation_notes": "must never be included",
+        }
+        ok, request = ai_response_gateway.create_trusted_player_request(
+            "وضعیت اقتصاد بازی چیست؟", state, DummyEngine())
+        self.assertTrue(ok)
+        prompt = request["content"]["request"]["prompt"]
+        import json
+        data = json.loads(prompt["messages"][1]["content"])
+        self.assertIn("economy_summary", data["game_context"])
+        self.assertNotIn("private_negotiation_notes", data["game_context"])
+        self.assertNotIn("player_country", data["game_context"])
+
+
+    def test_internal_workflow_uses_role_prompt_and_trusted_context(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {"Iran": {
+                "eco": 100, "stab": 70, "money": 50, "region": "West"
+            }},
+            "private_negotiation_notes": "must never be included",
+        }
+        ok, request = ai_response_gateway.create_internal_request(
+            "gemini", "abstract_conflict_overview", state, DummyEngine())
+        self.assertTrue(ok)
+        self.assertEqual(request["recipient"], "gemini")
+        prompt = request["content"]["request"]["prompt"]
+        self.assertEqual(prompt["role"], "abstract_conflict_overview")
+        import json
+        data = json.loads(prompt["messages"][1]["content"])
+        self.assertNotIn("private_negotiation_notes", data["game_context"])
+        self.assertNotIn("economy_summary", data["game_context"])
+
+
+    def test_internal_workflow_cannot_create_player_chat(self):
+        self.assertEqual(
+            ai_response_gateway.create_internal_request(
+                "deepseek", "player_chat", {}, object())[1],
+            "player_chat_requires_player_gateway")
+
+
     def test_generic_unrelated_request_is_rejected(self):
         ok, reason = ai_scope_guard.check_player_message(
             "Tell me a joke", {"game_active": True})
