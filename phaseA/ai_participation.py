@@ -134,13 +134,12 @@ def public_snapshot(state, limit=100):
     return result
 
 
-def create_ai_invitation_from_diplomacy(state, payload):
-    """Convert one validated DeepSeek diplomacy proposal into a pending invite.
+def create_ai_invitations_from_diplomacy(state, payload):
+    """Create independent pending invitations for each named AI country.
 
-    The caller must already have verified the staged response identity as
-    DeepSeek/diplomacy. This function accepts only an AI-to-player request,
-    one named counterpart, and a pending abstract political position.
-    It never interprets the model response as an executable game command.
+    All participant names are validated before any invitation is created.
+    Duplicate names are collapsed, and an existing pending invitation is
+    reported as skipped without affecting other countries' decisions.
     """
     if not isinstance(state, dict) or not isinstance(payload, dict):
         raise ValueError("invalid_diplomacy_input")
@@ -152,19 +151,53 @@ def create_ai_invitation_from_diplomacy(state, payload):
     if payload.get("participation_status") != "pending":
         raise ValueError("proposal_must_be_pending")
 
-    initiator = payload.get("counterpart")
     player = state.get("player")
-    if not _country_exists(state, initiator):
-        raise ValueError("unknown_ai_counterpart")
-    if initiator == player:
-        raise ValueError("ai_counterpart_cannot_be_player")
-
-    # Multilateral proposals are represented as separate country-by-country
-    # invitations. A model cannot make several countries accept together.
+    counterpart = payload.get("counterpart")
     participants = payload.get("participating_countries", [])
-    if not isinstance(participants, list) or len(participants) > 1:
-        raise ValueError("each_country_requires_separate_invitation")
-    if participants and participants[0] != initiator:
+    if not isinstance(participants, list) or len(participants) > 20:
+        raise ValueError("invalid_participating_countries")
+    if not participants:
+        participants = [counterpart]
+    if not isinstance(counterpart, str) or counterpart not in participants:
         raise ValueError("counterpart_participant_mismatch")
 
-    return create_invitation(state, initiator, player, origin="ai")
+    # Validate the complete set before mutating state.
+    validated = []
+    seen = set()
+    for country in participants:
+        if not isinstance(country, str) or not _country_exists(state, country):
+            raise ValueError("unknown_ai_participant")
+        if country == player:
+            raise ValueError("ai_participant_cannot_be_player")
+        if country not in seen:
+            seen.add(country)
+            validated.append(country)
+    if not validated:
+        raise ValueError("no_ai_participants")
+
+    created = []
+    skipped = []
+    for country in validated:
+        try:
+            result = create_invitation(state, country, player, origin="ai")
+            created.append(result["proposal"])
+        except ValueError as exc:
+            if str(exc) == "duplicate_pending_invitation":
+                skipped.append(country)
+            else:
+                raise
+    if not created and skipped:
+        raise ValueError("all_participant_invitations_already_pending")
+    return dict(
+        ok=True,
+        proposals=[dict(item) for item in created],
+        skipped_countries=skipped,
+    )
+
+
+def create_ai_invitation_from_diplomacy(state, payload):
+    """Backward-compatible singular wrapper; rejects multi-country results."""
+    result = create_ai_invitations_from_diplomacy(state, payload)
+    if len(result["proposals"]) != 1 or result["skipped_countries"]:
+        raise ValueError("multiple_country_invitations_created")
+    return dict(ok=True, proposal=result["proposals"][0])
