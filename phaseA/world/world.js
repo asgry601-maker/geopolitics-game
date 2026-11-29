@@ -3623,6 +3623,11 @@ function renderInbox() {
     participationHtml += '<div class="inboxCard"><div class="inboxCardHead"><b>'+dashEsc(incoming?cp.initiator:cp.recipient)+'</b><span>'+cpStatus+'</span></div>';
     participationHtml += '<div class="inboxCardTitle">درخواست دیپلماتیک درباره مشارکت در وضعیت درگیری</div>';
     participationHtml += '<div class="inboxFutureNote">این مورد فقط ثبت موضع سیاسی است؛ پذیرش آن هیچ تغییر خودکاری در وضعیت جنگ یا سامانه‌های بازی ایجاد نمی‌کند.</div>';
+    if (cp.status!=="pending" && cp.decision_by) {
+      var decisionActor = cp.decision_source==="ai_recommendation" ? "موضع پیشنهادی هوش مصنوعی کشور" : "تصمیم ثبت‌شده توسط کشور";
+      participationHtml += '<div class="inboxFutureNote">'+dashEsc(decisionActor)+': '+dashEsc(cp.decision_by)+(cp.decision_date?' — '+dashEsc(cp.decision_date):'')+'</div>';
+      if(cp.decision_summary) participationHtml += '<div class="inboxCardSummary">'+dashEsc(cp.decision_summary)+'</div>';
+    }
     if (incoming && cp.status==="pending") {
       if(!proposalChat) participationHtml += '<button type="button" class="cpiChatStart" data-cpi-id="'+dashEsc(cp.id)+'">شروع گفت‌وگوی سیاسی</button> ';
       participationHtml += '<button type="button" class="cpiDecision" data-cpi-id="'+dashEsc(cp.id)+'" data-cpi-decision="accept">پذیرش درخواست</button> ';
