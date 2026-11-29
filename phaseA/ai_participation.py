@@ -423,7 +423,7 @@ def create_ai_invitation_from_diplomacy(state, payload):
 # Live chat attached to one pending AI diplomatic initiative.
 # Messages are private to the player and the named AI country.
 _CHAT_LIMIT = 120
-_CHAT_MESSAGE_LIMIT = 4000
+_CHAT_MESSAGE_LIMIT = 1000
 
 
 def start_initiative_conversation(state, initiative_id):
@@ -519,8 +519,8 @@ def add_player_chat_message(state, conversation_id, message):
         "proposal_summary": initiative.get("summary"),
         "chat_history": [
             {"speaker": ("player" if m.get("sender") == "player" else initiative.get("initiator")),
-             "text": str(m.get("text", ""))[:_CHAT_MESSAGE_LIMIT]}
-            for m in history[-16:] if isinstance(m, dict)
+             "text": str(m.get("text", ""))[:500]}
+            for m in history[-5:] if isinstance(m, dict)
         ],
         "instruction": (
             "Continue this private in-game diplomatic conversation as the named AI country. "
