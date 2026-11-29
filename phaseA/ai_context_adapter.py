@@ -36,7 +36,30 @@ def _is_public_visibility(record):
         value = record.get(field)
         if isinstance(value, str) and value.strip().lower() in _PRIVATE_VISIBILITY_VALUES:
             return False
+    details = record.get("details")
+    if isinstance(details, dict):
+        for field in ("visibility_mode", "visibility"):
+            value = details.get(field)
+            if isinstance(value, str) and value.strip().lower() in _PRIVATE_VISIBILITY_VALUES:
+                return False
     return True
+
+
+def _is_public_linked_record(state, record):
+    """Hide records linked to a private or missing negotiation session."""
+    if not _is_public_visibility(record):
+        return False
+    linked_id = record.get("linked_session_id")
+    if not linked_id:
+        return True
+    sessions = state.get("conversation_sessions")
+    if not isinstance(sessions, list):
+        return False
+    session = next((
+        item for item in sessions
+        if isinstance(item, dict) and item.get("id") == linked_id
+    ), None)
+    return session is not None and _is_public_visibility(session)
 
 
 def _number(value, default=0.0):
@@ -65,7 +88,7 @@ def _safe_event_metadata(state):
     if not isinstance(events, list):
         return result
     for event in events[-_MAX_EVENTS:]:
-        if not isinstance(event, dict) or not _is_public_visibility(event):
+        if not isinstance(event, dict) or not _is_public_linked_record(state, event):
             continue
         severity = int(max(1, min(5, _number(event.get("severity"), 1))))
         result.append({
@@ -184,7 +207,7 @@ def _safe_calendar_metadata(state):
     allowed_categories = set(("meeting", "political", "economic", "trade",
                               "diplomatic", "social", "project", "other", "general"))
     for event in events:
-        if not isinstance(event, dict) or not _is_public_visibility(event):
+        if not isinstance(event, dict) or not _is_public_linked_record(state, event):
             continue
         category = event.get("category")
         status = event.get("status")
