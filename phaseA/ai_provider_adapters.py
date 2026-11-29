@@ -30,7 +30,7 @@ _PROVIDER_CONFIG = {
     "gemini": {
         "key_env": "GEMINI_API_KEY",
         "model_env": "GEMINI_MODEL",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-3.8-flash",
         "url_template": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
     },
     "deepseek": {
