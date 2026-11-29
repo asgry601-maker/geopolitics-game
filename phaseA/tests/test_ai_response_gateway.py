@@ -34,23 +34,44 @@ class ScopeGuardTests(unittest.TestCase):
 class GatewayTests(unittest.TestCase):
     def test_request_scope_and_response_staging(self):
         ok, request = ai_response_gateway.create_player_request(
-            "deepseek", "news_chat", "deepseek", "news_chat",
+            "game_engine", "game_runtime", "deepseek", "player_chat",
             "وضعیت اقتصاد کشورم چطوره؟",
             {"game_active": True, "player_country": "Iran"})
         self.assertTrue(ok)
         rid = request["request_id"]
         self.assertTrue(ai_manager.mark_workflow_processing("deepseek", rid)[0])
         payload = {
-            "headline": "گزارش اقتصادی",
-            "summary": "شاخص‌های اقتصادی کشور در بازی بررسی شد.",
-            "category": "economy",
+            "reply": "وضعیت اقتصاد کشور در بازی قابل بررسی است.",
+            "topic": "economy",
         }
         accepted, staged = ai_response_gateway.receive_provider_response(
-            "deepseek", "news_chat", rid, request["correlation_id"], payload)
+            "deepseek", "player_chat", rid, request["correlation_id"], payload)
         self.assertTrue(accepted)
         self.assertEqual(staged["status"], "staged")
         self.assertFalse(staged["may_mutate_game_state"])
         self.assertEqual(ai_manager.get_workflow_request(rid)["status"], "completed")
+
+    def test_generic_unrelated_request_is_rejected(self):
+        ok, reason = ai_scope_guard.check_player_message(
+            "Tell me a joke", {"game_active": True})
+        self.assertFalse(ok)
+        self.assertEqual(reason, "outside_game_scope")
+
+    def test_game_chat_response_delivered_only_to_game_chat_consumer(self):
+        ok, request = ai_response_gateway.create_player_request(
+            "ignored", "ignored", "deepseek", "player_chat",
+            "وضعیت اقتصاد کشورم در بازی چطور است؟", {"game_active": True})
+        self.assertTrue(ok)
+        ai_manager.mark_workflow_processing("deepseek", request["request_id"])
+        accepted, _ = ai_response_gateway.receive_provider_response(
+            "deepseek", "player_chat", request["request_id"],
+            request["correlation_id"], {"reply": "گزارش اقتصاد بازی"})
+        self.assertTrue(accepted)
+        self.assertEqual(ai_response_gateway.poll_consumer("world_news"), [])
+        delivered = ai_response_gateway.poll_consumer("game_chat")
+        self.assertEqual(len(delivered), 1)
+        self.assertEqual(delivered[0]["content"]["reply"], "گزارش اقتصاد بازی")
+        self.assertEqual(ai_response_gateway.poll_consumer("game_chat"), [])
 
     def test_off_topic_request_never_enters_workflow(self):
         ok, reason = ai_response_gateway.create_player_request(
@@ -66,8 +87,8 @@ class GatewayTests(unittest.TestCase):
             "وضعیت کشورم در بازی؟", {"game_active": True})
         self.assertTrue(ok)
         self.assertFalse(ai_response_gateway.receive_provider_response(
-            "deepseek", "news_chat", request["request_id"], "wrong-id",
-            {"headline": "خبر", "summary": "خلاصه", "category": "general"})[0])
+            "deepseek", "player_chat", request["request_id"], "wrong-id",
+            {"reply": "پاسخ مربوط به بازی"})[0])
 
     def test_response_copy_isolated(self):
         ok, request = ai_response_gateway.create_player_request(
@@ -75,15 +96,15 @@ class GatewayTests(unittest.TestCase):
             "خبرهای بازی چیست؟", {"game_active": True})
         self.assertTrue(ok)
         ai_manager.mark_workflow_processing("deepseek", request["request_id"])
-        payload = {"headline": "خبر", "summary": "خلاصه", "category": "general"}
+        payload = {"reply": "خبر مربوط به بازی"}
         accepted, staged = ai_response_gateway.receive_provider_response(
-            "deepseek", "news_chat", request["request_id"],
+            "deepseek", "player_chat", request["request_id"],
             request["correlation_id"], payload)
         self.assertTrue(accepted)
-        staged["content"]["headline"] = "tampered"
+        staged["content"]["reply"] = "tampered"
         self.assertEqual(
             ai_response_gateway.get_staged_response(request["request_id"])
-            ["content"]["headline"], "خبر")
+            ["content"]["reply"], "خبر مربوط به بازی")
 
 
 if __name__ == "__main__":
