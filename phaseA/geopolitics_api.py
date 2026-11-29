@@ -990,6 +990,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
                 self._json(dict(ok=False, error="خطا در آماده‌سازی نشست گفت‌وگو: %s" % exc), 500)
+        elif path == "api/conversations/meeting/reschedule":
+            if s is None:
+                self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    result = G.reschedule_conversation_meeting(
+                        current, body.get("conversation_id"), body.get("meeting_date"),
+                        actor_country=current.get("player"))
+                    G.save(current)
+                self._json(dict(result, state=api_state(get_state(True))))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="خطا در تغییر موعد نشست: %s" % exc), 500)
+        elif path == "api/conversations/meeting/cancel":
+            if s is None:
+                self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
+                return
+            try:
+                with _lock:
+                    current = G.load()
+                    result = G.cancel_conversation_meeting(
+                        current, body.get("conversation_id"),
+                        actor_country=current.get("player"))
+                    G.save(current)
+                self._json(dict(result, state=api_state(get_state(True))))
+            except ValueError as exc:
+                self._json(dict(ok=False, error=str(exc)), 400)
+            except Exception as exc:
+                self._json(dict(ok=False, error="خطا در لغو نشست: %s" % exc), 500)
         elif path == "api/conversations/meeting/decision":
             if s is None:
                 self._json(dict(ok=False, error="بازی‌ای ساخته نشده."), 404)
