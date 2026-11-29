@@ -215,5 +215,23 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertGreaterEqual(latency, 0)
 
 
+    def test_explicit_provider_connection_check_returns_safe_metadata(self):
+        def fake_transport(url, headers, encoded, timeout):
+            body = json.loads(encoded.decode("utf-8"))
+            self.assertIn("model", body)
+            self.assertIn("provider_connection_test",
+                          body["messages"][1]["content"])
+            return {"choices": [{"message": {
+                "content": "{\\"ok\\":true,\\"message\\":\\"connected\\"}"
+            }}]}
+
+        result = ai_provider_adapters.test_provider_connection(
+            "deepseek", transport=fake_transport)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["provider"], "deepseek")
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        self.assertNotIn("message", result)
+
+
 if __name__ == "__main__":
     unittest.main()
