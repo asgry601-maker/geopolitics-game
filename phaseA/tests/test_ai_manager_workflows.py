@@ -545,5 +545,29 @@ class WorkflowLifecycleTests(unittest.TestCase):
 
 
 
+    def test_meeting_review_identity_is_allowlisted_and_matchable(self):
+        metadata = {
+            "task": "independent_meeting_review",
+            "meeting_id": "CONV-000123",
+            "reviewing_country": "France",
+            "requesting_country": "Iran",
+            "secret": "must-not-persist",
+        }
+        safe = ai_manager._safe_recovery_task_metadata(metadata)
+        self.assertEqual(safe, {
+            "task": "independent_meeting_review",
+            "meeting_id": "CONV-000123",
+            "reviewing_country": "France",
+            "requesting_country": "Iran",
+        })
+        ok, request = ai_manager.create_workflow_request(
+            "game_engine", "game_runtime", "deepseek", "diplomacy",
+            {"scope": "game_only", "prompt": {"messages": []}},
+            task_metadata=metadata)
+        self.assertTrue(ok)
+        active = ai_manager.find_active_workflow(
+            "deepseek", "diplomacy", metadata)
+        self.assertEqual(active["request_id"], request["request_id"])
+
 if __name__ == "__main__":
     unittest.main()
