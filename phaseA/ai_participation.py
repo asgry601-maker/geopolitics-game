@@ -872,6 +872,55 @@ def public_player_conversation(state, conversation_id):
     return None
 
 
+def replace_chat_pending_request(state, conversation_id, previous_request_id,
+                                 replacement_request_id):
+    """Replace a restarted chat request only when its saved binding still matches."""
+    if not isinstance(state, dict):
+        raise ValueError("active_game_required")
+    if (not isinstance(replacement_request_id, str)
+            or not replacement_request_id.strip()
+            or len(replacement_request_id) > 80):
+        raise ValueError("invalid_chat_request_id")
+    for item in state.get("ai_diplomatic_conversations", []):
+        if not isinstance(item, dict) or item.get("id") != conversation_id:
+            continue
+        if (item.get("player_country") != state.get("player")
+                or item.get("status") != "open"
+                or item.get("pending_request_id") != previous_request_id):
+            raise ValueError("conversation_recovery_binding_mismatch")
+        kind = item.get("conversation_type")
+        if kind == "conflict_proposal":
+            source = next((entry for entry in _records(state)
+                           if isinstance(entry, dict)
+                           and entry.get("id") == item.get("proposal_id")), None)
+            if (source is None or source.get("status") != "pending"
+                    or source.get("recipient") != state.get("player")
+                    or source.get("initiator") != item.get("ai_country")):
+                raise ValueError("proposal_not_pending")
+        elif kind == "inbox_message":
+            source = next((entry for entry in state.get("inbox_messages", [])
+                           if isinstance(entry, dict)
+                           and entry.get("id") == item.get("inbox_message_id")), None)
+            if (source is None or source.get("sender_country") != item.get("ai_country")
+                    or source.get("response_allowed") is not True
+                    or source.get("message_type") not in _INBOX_CHAT_TYPES):
+                raise ValueError("inbox_request_not_available")
+        elif kind in (None, "initiative"):
+            source = next((entry for entry in state.get("ai_diplomatic_initiatives", [])
+                           if isinstance(entry, dict)
+                           and entry.get("id") == item.get("initiative_id")), None)
+            if (source is None or source.get("status") != "pending"
+                    or source.get("initiator") != item.get("ai_country")
+                    or source.get("recipient") != item.get("player_country")):
+                raise ValueError("initiative_not_pending")
+        else:
+            raise ValueError("invalid_conversation_type")
+        item["pending_request_id"] = replacement_request_id
+        item["updated_date"] = _date(state)
+        return copy.deepcopy(item)
+    raise ValueError("conversation_not_found")
+
+
 def set_chat_pending_request(state, conversation_id, request_id):
     """Bind one queued provider request to the correct live player conversation."""
     if not isinstance(state, dict):
