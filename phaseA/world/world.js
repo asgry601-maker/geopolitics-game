@@ -30,6 +30,7 @@ var TRADE_SHIP_MAX = 12;
 /* داده‌های تجاری حفظ می‌شوند؛ نمایش بصری تا مرحله نهایی خاموش است. */
 var TRADE_SHIPS_DEMO_MODE = false;
 var TRADE_SHIPS_RENDER_ENABLED = false;
+var AI_CHAT_POLLING = {}; /* جلوگیری از poll تکراری و بازیابی پس از بارگذاری مجدد */
 
 var MARITIME_PORTS = {};
 var MARITIME_PORT_CANDIDATES = {}; /* چند موقعیت آبِ معتبر برای هر کشور ساحلی */
@@ -3473,13 +3474,29 @@ function bindAiInitiativeButtons(list) {
   };
 }
 function pollAiDiplomaticChat(conversationId, attempts) {
-  getJSON("api/diplomatic-initiatives/chat?conversation_id="+encodeURIComponent(conversationId),function(res){
-    if(!res||!res.ok){flash((res&&res.error)||"گفت‌وگو بارگذاری نشد.");return;}
-    var conv=res.conversation||{};
-    if(conv.pending_request_id && attempts>0){window.setTimeout(function(){pollAiDiplomaticChat(conversationId,attempts-1);},1400);return;}
+  if (!conversationId || AI_CHAT_POLLING[conversationId]) return;
+  AI_CHAT_POLLING[conversationId] = true;
+  function finish(message) {
+    delete AI_CHAT_POLLING[conversationId];
     loadState(function(){setInboxOpen(true);});
-    if(!conv.pending_request_id) flash(conv.last_error?"پاسخ هوش مصنوعی دریافت نشد؛ می‌توانی دوباره پیام بفرستی.":"پاسخ کشور مقابل دریافت شد.");
-  },function(){if(attempts>0)window.setTimeout(function(){pollAiDiplomaticChat(conversationId,attempts-1);},1800);});
+    if (message) flash(message);
+  }
+  function retry(left, delay) {
+    if (left <= 0) {
+      finish("پیگیری پاسخ متوقف شد؛ وضعیت گفت‌وگو را دوباره بارگذاری کن.");
+      return;
+    }
+    window.setTimeout(function(){check(left-1);}, delay);
+  }
+  function check(left) {
+    getJSON("api/diplomatic-initiatives/chat?conversation_id="+encodeURIComponent(conversationId),function(res){
+      if(!res||!res.ok){finish((res&&res.error)||"گفت‌وگو بارگذاری نشد.");return;}
+      var conv=res.conversation||{};
+      if(conv.pending_request_id){retry(left,1400);return;}
+      finish(conv.last_error?"پاسخ هوش مصنوعی دریافت نشد؛ می‌توانی دوباره پیام بفرستی.":"پاسخ کشور مقابل دریافت شد.");
+    },function(){retry(left,1800);});
+  }
+  check(typeof attempts==="number"&&attempts>0?attempts:150);
 }
 function bindAiDiplomaticChatButtons(list) {
   var starts=list.querySelectorAll(".aiInitiativeChatStart");
@@ -3500,7 +3517,7 @@ function bindAiDiplomaticChatButtons(list) {
       if(!r||!r.ok){btn.disabled=false;flash((r&&r.error)||"پیام ارسال نشد.");return;}
       if(input)input.value="";
       loadState(function(){setInboxOpen(true);});
-      pollAiDiplomaticChat(id,35);
+      pollAiDiplomaticChat(id,150);
     },function(code,response){btn.disabled=false;flash(netErrMsg(code,response));});
   };
 }
@@ -3523,6 +3540,9 @@ function renderInbox() {
     participationHtml += '<div class="inboxFutureNote">این پیشنهاد سیاسی/غیرنظامی است؛ تا تأیید صریح شما توافقی ایجاد نمی‌شود.</div>';
     if(offer.status==="pending" && !chat) participationHtml += '<button type="button" class="aiInitiativeChatStart" data-initiative-id="'+dashEsc(offer.id)+'">شروع گفت‌وگوی زنده</button>';
     if(chat){
+      if(chat.pending_request_id && !AI_CHAT_POLLING[chat.id]) {
+        window.setTimeout(function(){pollAiDiplomaticChat(chat.id,150);},0);
+      }
       participationHtml += '<div class="aiDiplomaticChat" data-chat-id="'+dashEsc(chat.id)+'"><div class="aiDiplomaticChatLog">';
       var chatMessages=chat.messages||[];
       for(var cm=0;cm<chatMessages.length;cm++){
