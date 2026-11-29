@@ -62,6 +62,44 @@ class CalendarMeetingLifecycleTests(unittest.TestCase):
         self.assertIsNone(event["days_remaining"])
         self.assertEqual(event["cancel_reason"], "linked_session_missing")
 
+    def test_duplicate_calendar_events_for_one_session_are_cancelled(self):
+        session = {
+            "id": "CONV-DUP-001", "meeting_status": "confirmed",
+            "chat_enabled": True, "live_ai_status": "ready",
+        }
+        events = [
+            {"id": "CAL-DUP-001", "linked_session_id": session["id"],
+             "due_date": "2026-12-01", "status": "scheduled", "days_remaining": 1},
+            {"id": "CAL-DUP-002", "linked_session_id": session["id"],
+             "due_date": "2026-12-02", "status": "scheduled", "days_remaining": 2},
+        ]
+        state = {
+            "game_date": "2026-11-30", "live_ai_active": True,
+            "conversation_sessions": [session], "calendar_events": events,
+        }
+        geopolitics._refresh_calendar(state)
+        self.assertEqual([event["status"] for event in events], ["cancelled", "cancelled"])
+        self.assertEqual(
+            [event["cancel_reason"] for event in events],
+            ["duplicate_linked_session_events", "duplicate_linked_session_events"])
+        self.assertFalse(session["chat_enabled"])
+        self.assertEqual(session["live_ai_status"], "locked_until_phase_f")
+
+    def test_duplicate_session_ids_fail_closed_for_linked_event(self):
+        first = {"id": "CONV-DUP-002", "meeting_status": "confirmed", "chat_enabled": True}
+        second = {"id": "CONV-DUP-002", "meeting_status": "confirmed", "chat_enabled": True}
+        event = {"id": "CAL-DUP-003", "linked_session_id": "CONV-DUP-002",
+                 "due_date": "2026-12-01", "status": "scheduled", "days_remaining": 1}
+        state = {
+            "game_date": "2026-11-30", "live_ai_active": True,
+            "conversation_sessions": [first, second], "calendar_events": [event],
+        }
+        geopolitics._refresh_calendar(state)
+        self.assertEqual(event["status"], "cancelled")
+        self.assertEqual(event["cancel_reason"], "duplicate_linked_session_id")
+        self.assertFalse(first["chat_enabled"])
+        self.assertFalse(second["chat_enabled"])
+
     def test_invalid_calendar_date_does_not_activate_linked_chat(self):
         session = {
             "id": "CONV-000098", "meeting_status": "confirmed",
