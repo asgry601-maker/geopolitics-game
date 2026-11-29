@@ -713,7 +713,7 @@ class Handler(BaseHTTPRequestHandler):
                                 and content.get("message_type") == source_message.get("message_type")
                                 and content.get("topic") == str(source_message.get("title") or "درخواست دیپلماتیک")[:160]
                             )
-                        elif conversation.get("conversation_type") == "initiative":
+                        elif conversation.get("conversation_type") in (None, "initiative"):
                             initiative = next((
                                 item for item in current.get("ai_diplomatic_initiatives", [])
                                 if isinstance(item, dict)
