@@ -572,6 +572,13 @@ class Handler(BaseHTTPRequestHandler):
                             content = staged.get("content")
                             if (isinstance(content, dict)
                                     and content.get("initiating_country")):
+                                task_meta = workflow.get("task_metadata") or {}
+                                if (task_meta.get("task") != "proactive_diplomatic_initiative"
+                                        or task_meta.get("initiating_country")
+                                        != content.get("initiating_country")
+                                        or task_meta.get("counterpart")
+                                        != content.get("counterpart")):
+                                    raise ValueError("proactive_initiative_identity_mismatch")
                                 result = AI_PARTICIPATION.create_ai_diplomatic_initiative(
                                     current, content)
                                 if result.get("initiative"):
