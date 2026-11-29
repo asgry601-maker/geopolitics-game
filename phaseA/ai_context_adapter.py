@@ -11,7 +11,8 @@ import math
 _PUBLIC_PACT_TYPES = set((
     "trade", "cooperation", "transit", "economic",
     "security_dialogue", "ceasefire", "peace", "non_aggression",
-    "conflict_deescalation",
+    "conflict_deescalation", "political_support", "mediation",
+    "ceasefire_support", "humanitarian_support", "civilian_economic_support",
 ))
 _MAX_COUNTRIES = 30
 _MAX_EVENTS = 20
@@ -92,7 +93,9 @@ def _public_topics(state):
             safe_kinds = set((
                 "trade", "cooperation", "transit", "economic",
                 "security_dialogue", "ceasefire", "peace",
-                "non_aggression", "conflict_deescalation",
+                "non_aggression", "conflict_deescalation", "political_support",
+                "mediation", "ceasefire_support", "humanitarian_support",
+                "civilian_economic_support",
             ))
             if proposal_kind not in safe_kinds:
                 proposal_kind = "agreement"
