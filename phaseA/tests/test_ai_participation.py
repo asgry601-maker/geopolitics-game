@@ -76,6 +76,65 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertNotEqual(first["id"], second["id"])
         self.assertEqual(len(ai_participation.public_snapshot(self.state)), 2)
 
+    def test_ai_diplomacy_proposal_becomes_pending_player_invitation(self):
+        before_wars = copy.deepcopy(self.state["at_war"])
+        payload = {
+            "counterpart": "France",
+            "topic": "diplomatic consultation",
+            "proposal_summary": "A political request for participation.",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+            "participating_countries": ["France"],
+        }
+        result = ai_participation.create_ai_invitation_from_diplomacy(
+            self.state, payload)
+        self.assertEqual(result["proposal"]["initiator"], "France")
+        self.assertEqual(result["proposal"]["recipient"], "Iran")
+        self.assertEqual(result["proposal"]["status"], "pending")
+        self.assertEqual(self.state["at_war"], before_wars)
+
+    def test_ai_diplomacy_conversion_rejects_wrong_direction_or_category(self):
+        payload = {
+            "counterpart": "France",
+            "request_direction": "player_requests_ai",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+        }
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_invitation_from_diplomacy(
+                self.state, payload)
+        payload["request_direction"] = "ai_requests_player"
+        payload["support_category"] = "political_support"
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_invitation_from_diplomacy(
+                self.state, payload)
+
+    def test_multilateral_ai_proposal_requires_separate_country_invites(self):
+        payload = {
+            "counterpart": "France",
+            "request_direction": "ai_offers_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+            "participating_countries": ["France", "Japan"],
+        }
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_invitation_from_diplomacy(
+                self.state, payload)
+
+    def test_ai_diplomacy_cannot_create_duplicate_pending_invite(self):
+        payload = {
+            "counterpart": "France",
+            "request_direction": "ai_requests_player",
+            "support_category": "direct_conflict_participation",
+            "participation_status": "pending",
+        }
+        ai_participation.create_ai_invitation_from_diplomacy(
+            self.state, payload)
+        with self.assertRaises(ValueError):
+            ai_participation.create_ai_invitation_from_diplomacy(
+                self.state, payload)
+
 
 if __name__ == "__main__":
     unittest.main()
