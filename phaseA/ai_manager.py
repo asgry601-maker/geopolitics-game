@@ -522,6 +522,8 @@ _REQUEST_LIMIT = 120
 _REQUEST_TTL_SECONDS = 1800
 _PROVIDER_PENDING_LIMIT = 40
 _PROVIDER_INFLIGHT_LIMIT = 3
+_PROCESSING_LEASE_SECONDS = 90
+_STALLED_RECOVERIES = 0
 _CAPACITY_REJECTIONS = {"global": 0, "provider": 0}
 _REQUESTS = {}
 # Higher values are delivered first within each provider mailbox.
@@ -559,9 +561,12 @@ def _message_priority_score(message, now):
 
 
 def _expire_requests_locked(now):
+    global _STALLED_RECOVERIES
     cutoff = now - _REQUEST_TTL_SECONDS
     expired = []
     newly_expired = []
+    recovered = []
+    failed_stalled = []
     for request_id, request in list(_REQUESTS.items()):
         if request.get("created_at", 0) < cutoff:
             expired.append(request_id)
@@ -570,9 +575,6 @@ def _expire_requests_locked(now):
                 and now > request.get("deadline", now + 1)):
             request["status"] = "expired"
             request["updated_at"] = now
-            # Retire the associated mailbox item too. A worker that already
-            # holds a copy may finish, but its response will fail the lifecycle
-            # status check and cannot be accepted after expiry.
             message_id = request.get("mailbox_message_id")
             for message in _MESSAGES:
                 if (message.get("id") == message_id
@@ -580,11 +582,54 @@ def _expire_requests_locked(now):
                     message["status"] = "rejected"
                     break
             newly_expired.append(request_id)
+            continue
+        if request.get("status") != "processing":
+            continue
+        processing_since = request.get("processing_started_at")
+        if processing_since is None:
+            processing_since = request.get("updated_at", now)
+        if now - processing_since < _PROCESSING_LEASE_SECONDS:
+            continue
+        mailbox_item = None
+        message_id = request.get("mailbox_message_id")
+        for message in _MESSAGES:
+            if message.get("id") == message_id:
+                mailbox_item = message
+                break
+        if (request.get("retry_count", 0) < 2 and mailbox_item is not None
+                and now < request.get("deadline", 0)
+                and mailbox_item.get("status") in ("pending", "received")):
+            # Rotate correlation on every recovery so a late response from the
+            # abandoned worker attempt cannot complete the requeued request.
+            correlation_id = _uuid.uuid4().hex
+            mailbox_item["correlation_id"] = correlation_id
+            mailbox_item["status"] = "pending"
+            mailbox_item["created_at"] = now
+            request["correlation_id"] = correlation_id
+            request["retry_count"] = request.get("retry_count", 0) + 1
+            request["status"] = "queued"
+            request["processing_started_at"] = None
+            request["error"] = "worker_stalled_requeued"
+            request["updated_at"] = now
+            _STALLED_RECOVERIES += 1
+            recovered.append(request_id)
+        else:
+            request["status"] = "failed"
+            request["processing_started_at"] = None
+            request["error"] = "worker_stalled"
+            request["updated_at"] = now
+            if mailbox_item is not None:
+                mailbox_item["status"] = "rejected"
+            failed_stalled.append(request_id)
     for request_id in expired:
         _REQUESTS.pop(request_id, None)
     for request_id in newly_expired:
         _record_event("ai_request_expired", detail=request_id)
-    return len(expired) + len(newly_expired)
+    for request_id in recovered:
+        _record_event("ai_request_stalled_requeued", detail=request_id)
+    for request_id in failed_stalled:
+        _record_event("ai_request_stalled_failed", detail=request_id)
+    return len(expired) + len(newly_expired) + len(recovered) + len(failed_stalled)
 
 
 def create_workflow_request(sender, sender_role, recipient, recipient_role,
@@ -720,6 +765,7 @@ def mark_workflow_processing(provider, request_id):
             request["updated_at"] = now
             return False, "request_expired"
         request["status"] = "processing"
+        request["processing_started_at"] = now
         request["updated_at"] = now
     _record_event("ai_request_processing", provider, str(request_id))
     return True, None
@@ -788,10 +834,13 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
                 return False, "mailbox_message_unavailable"
             mailbox_item["status"] = "pending"
             mailbox_item["created_at"] = now
+            correlation_id = _uuid.uuid4().hex
+            mailbox_item["correlation_id"] = correlation_id
+            request["correlation_id"] = correlation_id
             request["retry_count"] = request.get("retry_count", 0) + 1
             request["status"] = "queued"
-            # Keep the caller's original timeout policy across retries rather
-            # than silently replacing it with a hard-coded three minutes.
+            request["processing_started_at"] = None
+            # Keep the original timeout policy across retry attempts.
             request["deadline"] = now + request.get("timeout_seconds", 180)
         else:
             request["status"] = "failed"
@@ -868,6 +917,8 @@ def workflow_snapshot(limit=50):
             "providers": providers,
             "rejected_global": _CAPACITY_REJECTIONS["global"],
             "rejected_provider": _CAPACITY_REJECTIONS["provider"],
+            "stalled_recoveries": _STALLED_RECOVERIES,
+            "processing_lease_seconds": _PROCESSING_LEASE_SECONDS,
         }
     return {"active_requests": active_total, "counts": counts,
             "requests": public, "max_requests": _REQUEST_LIMIT,
