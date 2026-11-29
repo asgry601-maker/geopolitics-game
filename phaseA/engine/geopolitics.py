@@ -1461,21 +1461,46 @@ def register_calendar_item(s, title, due_date, category="general", source="syste
 
 def _refresh_calendar(s):
     current = _calendar_parse_date(s.get("game_date", ""))
+    sessions = {}
+    session_counts = {}
+    for session in s.get("conversation_sessions") or []:
+        if not isinstance(session, dict) or not session.get("id"):
+            continue
+        session_id = session.get("id")
+        session_counts[session_id] = session_counts.get(session_id, 0) + 1
+        sessions[session_id] = session
+    linked_event_counts = {}
+    for event in s.get("calendar_events") or []:
+        if isinstance(event, dict) and event.get("status") != "cancelled":
+            linked_id = event.get("linked_session_id")
+            if linked_id:
+                linked_event_counts[linked_id] = linked_event_counts.get(linked_id, 0) + 1
+
     for event in s.get("calendar_events") or []:
         if not isinstance(event, dict) or event.get("status") == "cancelled":
             continue
         linked_id = event.get("linked_session_id")
-        linked = get_conversation_session(s, linked_id) if linked_id else None
-        # رویداد متصل بدون نشست معتبر نباید به‌عنوان موعد زنده باقی بماند.
-        if linked_id and linked is None:
+        linked = sessions.get(linked_id) if linked_id else None
+        # پیوند مبهم (شناسه نشست تکراری) یا رویداد تکراری نباید فعال بماند.
+        if linked_id and session_counts.get(linked_id, 0) != 1:
             event["status"] = "cancelled"
             event["days_remaining"] = None
-            event["cancel_reason"] = "linked_session_missing"
+            event["cancel_reason"] = ("linked_session_missing" if not linked
+                                      else "duplicate_linked_session_id")
+            continue
+        if linked_id and linked_event_counts.get(linked_id, 0) > 1:
+            event["status"] = "cancelled"
+            event["days_remaining"] = None
+            event["cancel_reason"] = "duplicate_linked_session_events"
+            if linked:
+                linked["chat_enabled"] = False
+                linked["live_ai_status"] = "locked_until_phase_f"
             continue
         # نشست فقط پس از تأیید همه طرف‌ها می‌تواند موعد فعال تقویم داشته باشد.
         if linked and linked.get("meeting_status") not in ("confirmed", "due"):
             event["status"] = "cancelled"
             event["days_remaining"] = None
+            event["cancel_reason"] = "meeting_not_confirmed"
             linked["chat_enabled"] = False
             linked["live_ai_status"] = "locked_until_phase_f"
             continue
