@@ -138,7 +138,9 @@ def health_snapshot():
         "providers": provider_status(),
         "event_count": len(recent_events(_EVENT_LIMIT)),
         "mailbox": mailbox_snapshot(),
-        "network_adapters_enabled": any(\n            bool(os.environ.get(key, "").strip()) for key in ENV_KEYS.values()\n        ),
+        "network_adapters_enabled": any(
+            bool(os.environ.get(key, "").strip()) for key in ENV_KEYS.values()
+        ),
     }
 
 
