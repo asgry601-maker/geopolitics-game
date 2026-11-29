@@ -92,6 +92,34 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertNotIn("api_key", config)
         self.assertNotIn("test-openai-key", json.dumps(config))
 
+    def test_local_config_file_enables_only_its_selected_provider(self):
+        import tempfile
+        original_file = ai_provider_adapters.__file__
+        with tempfile.TemporaryDirectory() as directory:
+            ai_provider_adapters.__file__ = os.path.join(directory, "ai_provider_adapters.py")
+            config_path = os.path.join(directory, "api_key.local")
+            try:
+                with open(config_path, "w", encoding="utf-8") as handle:
+                    json.dump({"provider": "deepseek", "key": "local-test-key",
+                               "model": "local-test-model"}, handle)
+                for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"):
+                    os.environ.pop(name, None)
+                deepseek = ai_provider_adapters.provider_configuration("deepseek")
+                self.assertTrue(deepseek["configured"])
+                self.assertEqual(deepseek["model"], "local-test-model")
+                self.assertEqual(deepseek["credential_source"], "local_file")
+                self.assertNotIn("local-test-key", json.dumps(deepseek))
+                self.assertFalse(ai_provider_adapters.provider_configuration(
+                    "openai")["configured"])
+                self.assertFalse(ai_provider_adapters.provider_configuration(
+                    "gemini")["configured"])
+                url, headers, body = ai_provider_adapters.build_provider_http_request(
+                    "deepseek", self.payload())
+                self.assertEqual(headers["Authorization"], "Bearer local-test-key")
+                self.assertIn(b"local-test-model", body)
+            finally:
+                ai_provider_adapters.__file__ = original_file
+
 
     def test_invalid_prompt_scope_is_rejected(self):
         invalid = {"scope": "other", "prompt": self.payload()["prompt"]}
