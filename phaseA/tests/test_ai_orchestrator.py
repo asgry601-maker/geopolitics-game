@@ -149,5 +149,61 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(len(calls), 4)
 
 
+    def test_pending_meeting_queues_one_independent_review_per_ai_party(self):
+        state = {
+            "player": "Iran",
+            "game_date": "2099-12-31",
+            "live_ai_active": True,
+            "world": {
+                "Iran": {}, "France": {"region": "West", "eco": 90, "stab": 70},
+                "Japan": {"region": "East", "eco": 120, "stab": 80},
+            },
+            "conversation_sessions": [{
+                "id": "CONV-TEST-1",
+                "participants": ["Iran", "France", "Japan"],
+                "meeting_status": "pending_ai_acceptance",
+                "meeting_party_decisions": {"Iran": {"decision": "accept"}},
+                "topic": "Trade talks", "meeting_date": "2100-01-10",
+                "negotiation_type": "trade", "visibility_mode": "confidential",
+            }],
+        }
+        queued = []
+        def create_request(provider, role, game_state, engine,
+                           task_input=None, timeout_seconds=180):
+            import json
+            queued.append(json.loads(task_input))
+            return True, {"request_id": "meeting-" + queued[-1]["reviewing_country"]}
+        with mock.patch.object(
+                ai_orchestrator.ai_provider_adapters, "provider_configuration",
+                return_value={"configured": True}), mock.patch.object(
+                ai_orchestrator.ai_response_gateway, "create_internal_request",
+                side_effect=create_request):
+            result = ai_orchestrator._schedule_pending_meeting_reviews(
+                state, DummyEngine())
+        self.assertEqual(result["queued"], 2)
+        self.assertEqual(
+            {item["reviewing_country"] for item in queued}, {"France", "Japan"})
+        self.assertTrue(all(item["task"] == "independent_meeting_review"
+                            for item in queued))
+
+    def test_pending_meeting_reviews_wait_until_live_ai_is_enabled(self):
+        state = {
+            "player": "Iran", "live_ai_active": False,
+            "conversation_sessions": [{
+                "id": "CONV-TEST-2", "participants": ["Iran", "France"],
+                "meeting_status": "pending_ai_acceptance",
+                "meeting_party_decisions": {"Iran": {"decision": "accept"}},
+            }],
+        }
+        with mock.patch.object(
+                ai_orchestrator.ai_provider_adapters, "provider_configuration",
+                return_value={"configured": True}), mock.patch.object(
+                ai_orchestrator.ai_response_gateway, "create_internal_request") as create:
+            result = ai_orchestrator._schedule_pending_meeting_reviews(
+                state, DummyEngine())
+        self.assertEqual(result["queued"], 0)
+        self.assertEqual(result["reason"], "live_ai_inactive")
+        create.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
