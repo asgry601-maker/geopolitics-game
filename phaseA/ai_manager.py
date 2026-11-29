@@ -375,6 +375,8 @@ def validate_role_payload(provider, role, payload):
         if field in payload and field in rule:
             if payload[field] not in rule[field]:
                 return False, "invalid_" + field
+    if "no_offer" in payload and not isinstance(payload.get("no_offer"), bool):
+        return False, "invalid_no_offer"
     for field in ("component", "counterpart", "topic", "proposal_summary",
                   "public_message", "summary", "headline", "event_id", "reply", "topic",
                   "invitation_id", "reviewing_country", "decision_summary",
