@@ -553,6 +553,23 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertEqual(stored["pending_request_id"], "inbox-chat-req-2")
         self.assertEqual(stored["inbox_message_id"], "MSG-000004")
 
+    def test_conflict_proposal_chat_is_private_and_non_operational(self):
+        proposal = ai_participation.create_invitation(self.state, "France", "Iran", origin="ai")["proposal"]
+        started = ai_participation.start_conflict_proposal_conversation(self.state, proposal["id"])
+        self.assertTrue(started["created"])
+        repeated = ai_participation.start_conflict_proposal_conversation(self.state, proposal["id"])
+        self.assertFalse(repeated["created"])
+        task = ai_participation.add_conflict_proposal_chat_message(
+            self.state, started["conversation"]["id"], "Discuss diplomatic and humanitarian implications.")
+        self.assertEqual(task["task"], "conflict_proposal_chat_turn")
+        self.assertEqual(task["proposal_id"], proposal["id"])
+        self.assertIn("No tactics", task["instruction"])
+        self.assertEqual(proposal["status"], "pending")
+        ai_participation.set_chat_pending_request(self.state, started["conversation"]["id"], "proposal-chat-req")
+        self.state["player"] = "Japan"
+        with self.assertRaises(ValueError):
+            ai_participation.set_chat_pending_request(self.state, started["conversation"]["id"], "wrong-player")
+
     def test_inbox_chat_and_initiative_chat_are_isolated(self):
         from ai_participation import start_inbox_message_conversation
         offer = ai_participation.create_ai_diplomatic_initiative(
