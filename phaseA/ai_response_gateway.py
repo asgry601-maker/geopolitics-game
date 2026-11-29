@@ -125,7 +125,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
         except (TypeError, ValueError):
             isolated_task = None
         if (isinstance(isolated_task, dict)
-                and isolated_task.get("task") in ("independent_diplomatic_review", "independent_agreement_review")):
+                and isolated_task.get("task") in ("independent_diplomatic_review", "independent_agreement_review", "independent_meeting_review")):
             public_context = {}
     import ai_prompt_builder
     prompt_ok, prompt = ai_prompt_builder.build_prompt(
@@ -145,7 +145,7 @@ def create_internal_request(provider, role, state, engine, task_input=None,
                     for key in ("task", "initiating_country", "counterpart",
                                 "invitation_id", "reviewing_country",
                                 "requesting_country", "conversation_id", "initiative_id",
-                                "inbox_message_id", "message_type", "proposal_id", "game_date",
+                                "inbox_message_id", "message_type", "proposal_id", "meeting_id", "game_date",
                                 "event_id", "target_role")
                     if key in decoded_task
                 }
@@ -168,6 +168,7 @@ def recover_pending_diplomatic_workflows(state, engine, limit=20):
     supported = (
         "independent_diplomatic_review",
         "independent_agreement_review",
+        "independent_meeting_review",
         "proactive_diplomatic_initiative",
         "initiative_chat_turn",
         "inbox_message_chat_turn",
@@ -193,7 +194,17 @@ def recover_pending_diplomatic_workflows(state, engine, limit=20):
         try:
             task = None
             conversation_id = None
-            if task_kind == "independent_agreement_review":
+            if task_kind == "independent_meeting_review":
+                meeting_id = metadata.get("meeting_id")
+                reviewer = metadata.get("reviewing_country")
+                sessions = [record for record in state.get("conversation_sessions", [])
+                            if isinstance(record, dict) and record.get("id") == meeting_id]
+                if (len(sessions) != 1 or sessions[0].get("meeting_status") != "pending_ai_acceptance"
+                        or reviewer not in (sessions[0].get("participants") or [])
+                        or reviewer in (sessions[0].get("meeting_party_decisions") or {})):
+                    raise ValueError("meeting_review_no_longer_pending")
+                task = ai_participation.build_meeting_review_task(state, sessions[0], reviewer)
+            elif task_kind == "independent_agreement_review":
                 proposal_id = metadata.get("proposal_id")
                 proposal = next((
                     record for record in state.get("agreement_proposals", [])
