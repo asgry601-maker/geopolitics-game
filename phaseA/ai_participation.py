@@ -239,6 +239,38 @@ def build_independent_review_task(state, proposal):
     }
 
 
+def record_ai_review_decision(state, proposal_id, reviewer_country,
+                                decision, summary=""):
+    """Persist one validated AI country's abstract political position."""
+    if decision not in ("accept", "decline", "pending"):
+        raise ValueError("invalid_ai_review_decision")
+    if not isinstance(summary, str):
+        raise ValueError("invalid_ai_review_summary")
+    summary = summary.strip()[:500]
+    if not isinstance(state, dict) or not _country_exists(state, reviewer_country):
+        raise ValueError("unknown_review_country")
+    if reviewer_country == state.get("player"):
+        raise ValueError("player_cannot_be_ai_reviewer")
+    proposal = None
+    for item in _records(state):
+        if isinstance(item, dict) and item.get("id") == proposal_id:
+            proposal = item
+            break
+    if proposal is None:
+        raise ValueError("invitation_not_found")
+    if proposal.get("status") != "pending":
+        raise ValueError("invitation_already_decided")
+    if proposal.get("recipient") != reviewer_country:
+        raise ValueError("reviewer_country_mismatch")
+    proposal["status"] = decision if decision in ("accepted", "declined") else "pending"
+    proposal["decision_by"] = reviewer_country
+    proposal["decision_source"] = "ai_recommendation"
+    proposal["decision_summary"] = summary
+    proposal["decision_date"] = _date(state)
+    proposal["updated_date"] = _date(state)
+    return dict(ok=True, proposal=dict(proposal))
+
+
 def _safe_number(value):
     try:
         number = float(value)
