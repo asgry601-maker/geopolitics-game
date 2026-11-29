@@ -15,6 +15,7 @@ import time
 import ai_manager
 import ai_provider_adapters
 import ai_response_gateway
+import ai_participation
 
 _LOCK = threading.RLock()
 _STOP = threading.Event()
@@ -22,6 +23,9 @@ _THREAD = None
 _LAST_ATTEMPT = {}
 _SCHEDULED_DAY = {}
 _RETRY_SECONDS = 30.0
+_PROACTIVE_DAY = None
+_PROACTIVE_CURSOR = 0
+_PROACTIVE_PER_DAY = 3
 
 
 def _game_day(state):
@@ -75,6 +79,54 @@ def _schedule_daily_role(provider, role, state, engine, day, now):
     }
 
 
+def _schedule_proactive_diplomacy(state, engine, day):
+    """Queue a rotating batch of independent AI-country offer reviews."""
+    global _PROACTIVE_DAY, _PROACTIVE_CURSOR
+    config = ai_provider_adapters.provider_configuration("deepseek")
+    if not config or not config.get("configured"):
+        return {"queued": 0, "countries": []}
+    world = state.get("world")
+    player = state.get("player")
+    if not isinstance(world, dict) or player not in world:
+        return {"queued": 0, "countries": []}
+    countries = sorted(name for name in world
+                       if isinstance(name, str) and name != player)
+    if not countries:
+        return {"queued": 0, "countries": []}
+    with _LOCK:
+        if _PROACTIVE_DAY == day:
+            return {"queued": 0, "countries": []}
+        if _PROACTIVE_CURSOR >= len(countries):
+            _PROACTIVE_CURSOR = 0
+        start = _PROACTIVE_CURSOR
+        selected = countries[start:start + _PROACTIVE_PER_DAY]
+        if len(selected) < _PROACTIVE_PER_DAY:
+            selected += countries[:_PROACTIVE_PER_DAY - len(selected)]
+        _PROACTIVE_CURSOR = (start + len(selected)) % len(countries)
+        _PROACTIVE_DAY = day
+    import json
+    queued = []
+    for country in selected:
+        try:
+            task = ai_participation.build_proactive_diplomacy_task(state, country)
+            ok, result = ai_response_gateway.create_internal_request(
+                "deepseek", "diplomacy", state, engine,
+                task_input=json.dumps(task, ensure_ascii=False,
+                                      separators=(",", ":")),
+                timeout_seconds=180)
+            if ok:
+                queued.append(country)
+            else:
+                ai_manager.record_event(
+                    "ai_proactive_diplomacy_rejected",
+                    provider="deepseek", detail=country + ":" + str(result)[:80])
+        except Exception:
+            ai_manager.record_event(
+                "ai_proactive_diplomacy_error",
+                provider="deepseek", detail=country[:80])
+    return {"queued": len(queued), "countries": queued}
+
+
 def run_once(state_loader, engine):
     """Run one scheduling pass; safe to call repeatedly and from tests."""
     try:
@@ -111,6 +163,13 @@ def run_once(state_loader, engine):
             public_events = {"queued": 0, "rejected": 0, "items": [],
                              "error": "dispatch_failed"}
 
+    proactive = {"queued": 0, "countries": []}
+    try:
+        proactive = _schedule_proactive_diplomacy(state, engine, day)
+    except Exception:
+        ai_manager.record_event("ai_proactive_diplomacy_scheduler_failed",
+                                provider="deepseek")
+
     return {
         "ok": True,
         "game_date": day,
@@ -119,6 +178,7 @@ def run_once(state_loader, engine):
             "queued": int(public_events.get("queued", 0)),
             "rejected": int(public_events.get("rejected", 0)),
         },
+        "proactive_diplomacy": proactive,
     }
 
 
