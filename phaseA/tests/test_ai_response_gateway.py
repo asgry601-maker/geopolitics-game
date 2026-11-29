@@ -144,6 +144,52 @@ class GatewayTests(unittest.TestCase):
         self.assertNotIn("economy_summary", data["game_context"])
 
 
+    def test_public_event_dispatch_creates_role_specific_workflows(self):
+        import ai_event_dispatcher
+
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {"Iran": {
+                "eco": 100, "stab": 70, "money": 50, "region": "West"
+            }},
+            "game_events": [{
+                "id": "test-trade-dispatch-20261129-001",
+                "category": "trade",
+                "country": "Iran",
+                "date": "2026-11-29",
+                "status": "recorded",
+                "severity": 2,
+            }],
+        }
+        routed = ai_event_dispatcher.dispatch_state_events(state)
+        self.assertEqual(routed["accepted"], 3)
+        result = ai_response_gateway.dispatch_pending_public_events(
+            state, DummyEngine())
+        self.assertEqual(result["queued"], 3)
+        self.assertEqual(result["rejected"], 0)
+        self.assertEqual(
+            set(item["role"] for item in result["items"]),
+            set(("diplomacy", "world_reactions", "news_chat")))
+        messages = ai_manager.poll_messages("deepseek", 30)
+        by_id = dict((item.get("correlation_id"), item) for item in messages)
+        for item in result["items"]:
+            queued = by_id[item["request_id"]]
+            prompt = queued["content"]["request"]["prompt"]
+            self.assertEqual(prompt["role"], item["role"])
+            import json
+            payload = json.loads(prompt["messages"][1]["content"])
+            self.assertIn("untrusted_task_input", payload)
+
+
     def test_internal_workflow_cannot_create_player_chat(self):
         self.assertEqual(
             ai_response_gateway.create_internal_request(
