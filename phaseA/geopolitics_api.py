@@ -474,6 +474,7 @@ class Handler(BaseHTTPRequestHandler):
             health = AI_MANAGER.health_snapshot()
             health["provider_workers"] = AI_PROVIDER_ADAPTERS.worker_status()
             health["provider_circuits"] = PROVIDER_RESILIENCE.public_status()
+            health["workflow_persistence"] = AI_MANAGER.persistence_snapshot()
             health["orchestrator"] = AI_ORCHESTRATOR.status()
             health["adapter_configuration"] = dict(
                 (provider, AI_PROVIDER_ADAPTERS.provider_configuration(provider))
