@@ -852,6 +852,21 @@ class Handler(BaseHTTPRequestHandler):
             self._json(dict(ok=False, error="بدنه JSON نامعتبر"), 400)
             return
         s = get_state()
+        if path == "api/ai/test":
+            provider = str(body.get("provider", "")).strip() if isinstance(body, dict) else ""
+            if provider not in ("openai", "gemini", "deepseek"):
+                self._json(dict(ok=False, error="provider_not_allowed"), 400)
+                return
+            try:
+                result = AI_PROVIDER_ADAPTERS.test_provider_connection(
+                    provider, timeout=15)
+                self._json(dict(result, status="online"))
+            except AI_PROVIDER_ADAPTERS.ProviderCallError as exc:
+                code = 503 if exc.code == "api_key_not_configured" else 502
+                self._json(dict(
+                    ok=False, provider=provider, status="error",
+                    error=exc.code, retryable=exc.retryable), code)
+            return
         if path == "api/ai/chat":
             if s is None:
                 self._json(dict(ok=False, error="active_game_required"), 404)
