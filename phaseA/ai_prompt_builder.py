@@ -9,7 +9,7 @@ from __future__ import unicode_literals
 
 import json
 
-PROMPT_VERSION = "1.0.0"
+PROMPT_VERSION = "1.1.0"
 MAX_CONTEXT_BYTES = 12000
 MAX_USER_TEXT_CHARS = 4000
 
@@ -27,7 +27,7 @@ _ROLE_RULES = {
         "actions. Do not provide weapon information, attack planning, targeting, "
         "combat tactics, deployment, military logistics or other operational "
         "military guidance. Keep security and conflict discussion at policy, "
-        "negotiation and de-escalation level only.
+        "negotiation and de-escalation level only."
     ),
     ("deepseek", "diplomacy"): (
         "You provide in-game diplomatic analysis only. Use the supplied public "
