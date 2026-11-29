@@ -275,15 +275,23 @@ def record_ai_review_decision(state, proposal_id, reviewer_country,
             break
     if proposal is None:
         raise ValueError("invitation_not_found")
-    if proposal.get("status") != "pending":
-        raise ValueError("invitation_already_decided")
     if proposal.get("recipient") != reviewer_country:
         raise ValueError("reviewer_country_mismatch")
     if (requesting_country is not None
             and proposal.get("initiator") != requesting_country):
         raise ValueError("requesting_country_mismatch")
-    proposal["status"] = {"accept": "accepted", "decline": "declined",
-                          "pending": "pending"}[decision]
+    expected_status = {"accept": "accepted", "decline": "declined",
+                       "pending": "pending"}[decision]
+    if proposal.get("status") != "pending":
+        # A durable save may succeed just before delivery acknowledgement.
+        # Permit an exact replay, but never let a later response overwrite it.
+        if (proposal.get("decision_source") == "ai_recommendation"
+                and proposal.get("decision_by") == reviewer_country
+                and proposal.get("status") == expected_status
+                and proposal.get("decision_summary", "") == summary):
+            return dict(ok=True, duplicate=True, proposal=dict(proposal))
+        raise ValueError("invitation_already_decided")
+    proposal["status"] = expected_status
     proposal["decision_by"] = reviewer_country
     proposal["decision_source"] = "ai_recommendation"
     proposal["decision_summary"] = summary
