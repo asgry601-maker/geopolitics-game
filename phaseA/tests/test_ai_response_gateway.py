@@ -65,7 +65,10 @@ class GatewayTests(unittest.TestCase):
             {"game_active": True, "game_clock": {"date": "2026-11-29"},
              "private_negotiation_notes": "must not be sent"})
         self.assertTrue(ok)
-        payload = request["payload"]
+        messages = ai_manager.poll_messages("deepseek", 30)
+        queued = next(item for item in messages
+                      if item.get("correlation_id") == request["correlation_id"])
+        payload = queued["content"]["request"]
         self.assertEqual(payload["scope"], "game_only")
         prompt = payload["prompt"]
         self.assertTrue(prompt["prompt_version"])
@@ -98,7 +101,10 @@ class GatewayTests(unittest.TestCase):
         ok, request = ai_response_gateway.create_trusted_player_request(
             "وضعیت اقتصاد بازی چیست؟", state, DummyEngine())
         self.assertTrue(ok)
-        prompt = request["content"]["request"]["prompt"]
+        messages = ai_manager.poll_messages("deepseek", 30)
+        queued = next(item for item in messages
+                      if item.get("correlation_id") == request["correlation_id"])
+        prompt = queued["content"]["request"]["prompt"]
         import json
         data = json.loads(prompt["messages"][1]["content"])
         self.assertIn("economy_summary", data["game_context"])
@@ -127,7 +133,10 @@ class GatewayTests(unittest.TestCase):
             "gemini", "abstract_conflict_overview", state, DummyEngine())
         self.assertTrue(ok)
         self.assertEqual(request["recipient"], "gemini")
-        prompt = request["content"]["request"]["prompt"]
+        messages = ai_manager.poll_messages("gemini", 30)
+        queued = next(item for item in messages
+                      if item.get("correlation_id") == request["correlation_id"])
+        prompt = queued["content"]["request"]["prompt"]
         self.assertEqual(prompt["role"], "abstract_conflict_overview")
         import json
         data = json.loads(prompt["messages"][1]["content"])
