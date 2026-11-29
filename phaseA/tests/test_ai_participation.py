@@ -289,6 +289,14 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
             ai_participation.record_ai_review_decision(
                 self.state, proposal["id"], "Brazil", "decline", "No.")
 
+    def test_ai_review_must_match_original_requesting_country(self):
+        proposal = ai_participation.create_invitation(
+            self.state, "Iran", "Japan", origin="player")["proposal"]
+        with self.assertRaises(ValueError):
+            ai_participation.record_ai_review_decision(
+                self.state, proposal["id"], "Japan", "accept", "Yes.",
+                requesting_country="Brazil")
+
     def test_ai_review_rejects_player_as_reviewer(self):
         proposal = ai_participation.create_invitation(
             self.state, "France", "Iran", origin="ai")["proposal"]
