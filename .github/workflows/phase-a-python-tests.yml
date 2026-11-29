@@ -32,3 +32,6 @@ jobs:
         env:
           PYTHONPATH: .
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Check dashboard JavaScript syntax
+        run: node --check world/world.js
