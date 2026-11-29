@@ -8,7 +8,11 @@ import datetime
 import math
 
 
-_PUBLIC_PACT_TYPES = set(("trade", "cooperation", "transit", "economic"))
+_PUBLIC_PACT_TYPES = set((
+    "trade", "cooperation", "transit", "economic",
+    "security_dialogue", "ceasefire", "peace", "non_aggression",
+    "conflict_deescalation",
+))
 _MAX_COUNTRIES = 30
 _MAX_EVENTS = 20
 _MAX_TOPICS = 30
@@ -84,8 +88,16 @@ def _public_topics(state):
             parties = [str(name)[:80] for name in parties if isinstance(name, str)]
             if len(parties) < 2:
                 continue
+            proposal_kind = str(proposal.get("kind") or "agreement").lower()
+            safe_kinds = set((
+                "trade", "cooperation", "transit", "economic",
+                "security_dialogue", "ceasefire", "peace",
+                "non_aggression", "conflict_deescalation",
+            ))
+            if proposal_kind not in safe_kinds:
+                proposal_kind = "agreement"
             topics.append({
-                "kind": str(proposal.get("kind") or "agreement")[:30],
+                "kind": proposal_kind,
                 "status": "pending",
                 "parties": parties[:12],
                 "date": str(proposal.get("created_date") or "")[:20],
