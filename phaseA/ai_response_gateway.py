@@ -8,6 +8,7 @@ import time
 import uuid
 
 import ai_manager
+import ai_participation
 import ai_scope_guard
 
 _LOCK = threading.RLock()
