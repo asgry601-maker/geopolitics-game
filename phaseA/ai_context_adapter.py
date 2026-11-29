@@ -20,6 +20,25 @@ _MAX_EVENTS = 20
 _MAX_TOPICS = 30
 
 
+_PRIVATE_VISIBILITY_VALUES = set((
+    "secret", "confidential", "private", "hidden", "non_public",
+    "محرمانه", "خصوصی", "مخفی", "غیرعلنی",
+))
+
+
+def _is_public_visibility(record):
+    """Fail closed for explicitly private records; legacy records remain public."""
+    if not isinstance(record, dict):
+        return False
+    if record.get("is_public") is False or record.get("public") is False:
+        return False
+    for field in ("visibility_mode", "visibility"):
+        value = record.get(field)
+        if isinstance(value, str) and value.strip().lower() in _PRIVATE_VISIBILITY_VALUES:
+            return False
+    return True
+
+
 def _number(value, default=0.0):
     if isinstance(value, bool):
         return default
@@ -46,7 +65,7 @@ def _safe_event_metadata(state):
     if not isinstance(events, list):
         return result
     for event in events[-_MAX_EVENTS:]:
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or not _is_public_visibility(event):
             continue
         severity = int(max(1, min(5, _number(event.get("severity"), 1))))
         result.append({
@@ -63,7 +82,7 @@ def _safe_event_metadata(state):
 def _public_topics(state):
     topics = []
     for record in state.get("pact_records", []) if isinstance(state.get("pact_records"), list) else []:
-        if not isinstance(record, dict):
+        if not isinstance(record, dict) or not _is_public_visibility(record):
             continue
         if record.get("status") != "active" or record.get("type") not in _PUBLIC_PACT_TYPES:
             continue
@@ -82,7 +101,8 @@ def _public_topics(state):
     proposals = state.get("agreement_proposals")
     if isinstance(proposals, list):
         for proposal in proposals:
-            if not isinstance(proposal, dict) or proposal.get("status") != "pending":
+            if (not isinstance(proposal, dict) or not _is_public_visibility(proposal)
+                    or proposal.get("status") != "pending"):
                 continue
             parties = proposal.get("parties")
             if not isinstance(parties, list):
@@ -164,7 +184,7 @@ def _safe_calendar_metadata(state):
     allowed_categories = set(("meeting", "political", "economic", "trade",
                               "diplomatic", "social", "project", "other", "general"))
     for event in events:
-        if not isinstance(event, dict):
+        if not isinstance(event, dict) or not _is_public_visibility(event):
             continue
         category = event.get("category")
         status = event.get("status")
