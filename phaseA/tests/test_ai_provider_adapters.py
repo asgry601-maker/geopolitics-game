@@ -94,6 +94,45 @@ class ProviderAdapterTests(unittest.TestCase):
             ai_provider_adapters.extract_provider_payload(
                 "deepseek", {"choices": [{"message": {"content": "plain text"}}]})
 
+    def test_process_pending_validates_and_stages_workflow(self):
+        import ai_manager
+        import ai_response_gateway
+
+        request_payload = {
+            "scope": "game_only",
+            "prompt": {
+                "prompt_version": "1.0.0",
+                "role": "news_chat",
+                "messages": [
+                    {"role": "system", "content": "system"},
+                    {"role": "user", "content": "{}"},
+                ],
+            },
+        }
+        ok, workflow = ai_manager.create_workflow_request(
+            "game_engine", "game_runtime", "deepseek", "news_chat",
+            request_payload)
+        self.assertTrue(ok)
+
+        def fake_transport(url, headers, encoded, timeout):
+            return {"choices": [{
+                "message": {"content": json.dumps({
+                    "headline": "اقتصاد بازی",
+                    "summary": "رویداد آزمایشی",
+                    "category": "economy",
+                }, ensure_ascii=False)}
+            }]}
+
+        result = ai_provider_adapters.process_pending(
+            "deepseek", limit=1, transport=fake_transport)
+        self.assertEqual(result["processed"], 1)
+        current = ai_manager.get_workflow_request(workflow["request_id"])
+        self.assertEqual(current["status"], "completed")
+        staged = ai_response_gateway.get_staged_response(workflow["request_id"])
+        self.assertIsNotNone(staged)
+        self.assertFalse(staged["may_mutate_game_state"])
+
+
     def test_call_provider_uses_injected_transport(self):
         def fake_transport(url, headers, encoded, timeout):
             body = json.loads(encoded.decode("utf-8"))
