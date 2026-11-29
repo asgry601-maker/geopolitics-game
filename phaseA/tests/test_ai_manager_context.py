@@ -64,5 +64,21 @@ class SharedContextTests(unittest.TestCase):
         json.dumps(ai_manager.provider_context("gemini"), ensure_ascii=False)
 
 
+    def test_provider_configuration_sync_updates_health_without_secrets(self):
+        before = ai_manager.provider_status("deepseek")
+        try:
+            self.assertTrue(ai_manager.set_provider_configured("deepseek", True))
+            configured = ai_manager.provider_status("deepseek")
+            self.assertTrue(configured["configured"])
+            self.assertIn(configured["status"], ("configured_not_tested", "online"))
+            snapshot = ai_manager.health_snapshot()
+            self.assertTrue(snapshot["network_adapters_enabled"])
+            self.assertTrue(ai_manager.set_provider_configured("deepseek", False))
+            self.assertFalse(ai_manager.provider_status("deepseek")["configured"])
+        finally:
+            with ai_manager._LOCK:
+                ai_manager._PROVIDER_STATE["deepseek"].update(before)
+
+
 if __name__ == "__main__":
     unittest.main()
