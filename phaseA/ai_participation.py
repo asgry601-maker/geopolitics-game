@@ -519,7 +519,7 @@ def add_player_chat_message(state, conversation_id, message):
         "proposal_summary": initiative.get("summary"),
         "chat_history": [
             {"speaker": ("player" if m.get("sender") == "player" else initiative.get("initiator")),
-             "text": str(m.get("text", ""))[:500]}
+             "text": str(m.get("text", ""))[:300]}
             for m in history[-5:] if isinstance(m, dict)
         ],
         "instruction": (
