@@ -106,11 +106,14 @@ def get_state(force=False):
                     AI_MANAGER.update_shared_context(
                         public_context, source="game_engine_adapter")
                     AI_EVENT_DISPATCHER.dispatch_state_events(_cache["state"])
-                    recovery = AI_RESPONSE_GATEWAY.recover_pending_diplomatic_reviews(
+                    recovery = AI_RESPONSE_GATEWAY.recover_pending_diplomatic_workflows(
                         _cache["state"], G, limit=20)
+                    if recovery.get("state_updated"):
+                        G.save(_cache["state"])
+                        mt = os.path.getmtime(STATE)
                     if recovery.get("recovered"):
                         AI_MANAGER.record_event(
-                            "ai_restart_diplomatic_reviews_recovered",
+                            "ai_restart_diplomatic_workflows_recovered",
                             detail=str(recovery.get("recovered")))
                 except Exception as context_error:
                     AI_MANAGER.record_event(
