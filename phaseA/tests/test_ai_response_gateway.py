@@ -58,6 +58,26 @@ class GatewayTests(unittest.TestCase):
         self.assertFalse(staged["may_mutate_game_state"])
         self.assertEqual(ai_manager.get_workflow_request(rid)["status"], "completed")
 
+    def test_player_request_contains_versioned_separated_prompt(self):
+        ok, request = ai_response_gateway.create_player_request(
+            "deepseek", "player_chat",
+            "وضعیت اقتصاد بازی چیست؟",
+            {"game_active": True, "game_clock": {"date": "2026-11-29"},
+             "private_negotiation_notes": "must not be sent"})
+        self.assertTrue(ok)
+        payload = request["payload"]
+        self.assertEqual(payload["scope"], "game_only")
+        prompt = payload["prompt"]
+        self.assertTrue(prompt["prompt_version"])
+        self.assertEqual(prompt["messages"][0]["role"], "system")
+        self.assertEqual(prompt["messages"][1]["role"], "user")
+        import json
+        user_data = json.loads(prompt["messages"][1]["content"])
+        self.assertEqual(
+            user_data["untrusted_player_message"], "وضعیت اقتصاد بازی چیست؟")
+        self.assertNotIn(
+            "private_negotiation_notes", user_data["game_context"])
+
     def test_generic_unrelated_request_is_rejected(self):
         ok, reason = ai_scope_guard.check_player_message(
             "Tell me a joke", {"game_active": True})
