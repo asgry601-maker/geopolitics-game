@@ -176,6 +176,18 @@ def build_prompt(provider, role, user_text=None, game_context=None):
                 "economic, humanitarian, mediation and peace-related topics. No operational "
                 "military, weapons, attack, targeting or deployment guidance."
             )
+        elif isinstance(task_data, dict) and task_data.get("task") == "inbox_message_chat_turn":
+            instruction += (
+                " For task=inbox_message_chat_turn, act as the exact initiating_country in a "
+                "private conversation with counterpart about the supplied incoming message. "
+                "Read chat_history and answer the latest player message in reply. Return the "
+                "same conversation_id, inbox_message_id, initiating_country, counterpart, "
+                "message_type and topic supplied by the task, plus reply. Never change the "
+                "request status or claim acceptance or agreement. Limit discussion to peaceful "
+                "political dialogue, civilian treaty terms, mediation, humanitarian support and "
+                "civilian economic cooperation. No military, weapons, combat, targeting, "
+                "deployment or operational guidance."
+            )
     role_context = _bounded_context(str(role), game_context or {})
     context_json = json.dumps(
         role_context, ensure_ascii=False, separators=(",", ":"))
