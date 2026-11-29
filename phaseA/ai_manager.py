@@ -1042,6 +1042,8 @@ def workflow_snapshot(limit=50):
                 "updated_at": item.get("updated_at"),
                 "deadline": item.get("deadline"),
                 "error": item.get("error"),
+                "recovery_action": item.get("recovery_action"),
+                "recovery_reason": item.get("recovery_reason"),
                 "attempt_history": [dict(attempt) for attempt in item.get("attempt_history", [])],
             })
         counts = {}
@@ -1109,6 +1111,8 @@ def _persistence_request_record(request):
         ],
         "error_code": _dead_letter_error_code(request.get("error"))
             if request.get("error") else None,
+        "recovery_action": request.get("recovery_action"),
+        "recovery_reason": request.get("recovery_reason"),
     }
 
 
@@ -1236,6 +1240,10 @@ def configure_persistence(path=None, load=True):
                     restored["status"] = "failed"
                     restored["updated_at"] = now
                     restored["error"] = "server_restarted"
+                    # The task payload is intentionally not persisted.
+                    # Never enqueue an empty or stale request after restart.
+                    restored["recovery_action"] = "manual_resubmit_required"
+                    restored["recovery_reason"] = "task_payload_not_persisted"
                     _archive_terminal_request_locked(restored, now)
                 _REQUESTS[restored["request_id"]] = restored
             for record in dead_letters[-_DEAD_LETTER_LIMIT:]:
