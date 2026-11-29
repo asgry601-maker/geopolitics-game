@@ -634,6 +634,25 @@ class Handler(BaseHTTPRequestHandler):
                                     "ai_agreement_review_recorded", provider="deepseek",
                                     detail=str(content.get("reviewing_country"))[:80])
                             elif (isinstance(content, dict)
+                                    and content.get("meeting_id")):
+                                task_meta = workflow.get("task_metadata") or {}
+                                if (task_meta.get("task") != "independent_meeting_review"
+                                        or task_meta.get("meeting_id") != content.get("meeting_id")
+                                        or task_meta.get("reviewing_country") != content.get("reviewing_country")
+                                        or task_meta.get("requesting_country") != content.get("counterpart")):
+                                    raise ValueError("independent_meeting_identity_mismatch")
+                                result = G.decide_conversation_meeting(
+                                    current, content.get("meeting_id"),
+                                    content.get("meeting_decision"),
+                                    actor_country=content.get("reviewing_country"))
+                                if not result.get("duplicate"):
+                                    created.append({"meeting_id": content.get("meeting_id"),
+                                                    "country": content.get("reviewing_country"),
+                                                    "decision": content.get("meeting_decision")})
+                                AI_MANAGER.record_event(
+                                    "ai_meeting_review_recorded", provider="deepseek",
+                                    detail=str(content.get("reviewing_country"))[:80])
+                            elif (isinstance(content, dict)
                                     and content.get("invitation_id")):
                                 task_meta = workflow.get("task_metadata") or {}
                                 if (task_meta.get("task") != "independent_diplomatic_review"
