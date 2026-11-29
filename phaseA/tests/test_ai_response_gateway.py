@@ -265,6 +265,64 @@ class GatewayTests(unittest.TestCase):
             self.assertIn("untrusted_task_input", payload)
 
 
+    def test_public_event_dispatch_is_idempotent_across_queue_rebuilds(self):
+        import ai_event_dispatcher
+
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        state = {
+            "player": "Iran",
+            "game_date": "2026-11-29",
+            "world": {"Iran": {
+                "eco": 100, "stab": 70, "money": 50, "region": "West"
+            }},
+            "game_events": [{
+                "id": "test-public-event-idempotent-001",
+                "category": "trade",
+                "country": "Iran",
+                "date": "2026-11-29",
+                "status": "recorded",
+                "severity": 2,
+            }],
+        }
+        first_route = ai_event_dispatcher.dispatch_state_events(state)
+        self.assertEqual(first_route["accepted"], 3)
+        first = ai_response_gateway.dispatch_pending_public_events(
+            state, DummyEngine())
+        self.assertEqual(first["queued"], 3)
+        self.assertEqual(first["duplicates"], 0)
+
+        # Simulate a fresh dispatcher process replaying the same saved events.
+        with ai_event_dispatcher._LOCK:
+            ai_event_dispatcher._QUEUE.clear()
+            ai_event_dispatcher._SEEN.clear()
+            ai_event_dispatcher._SEQUENCE = 0
+        replay_route = ai_event_dispatcher.dispatch_state_events(state)
+        self.assertEqual(replay_route["accepted"], 3)
+        second = ai_response_gateway.dispatch_pending_public_events(
+            state, DummyEngine())
+        self.assertEqual(second["queued"], 0)
+        self.assertEqual(second["duplicates"], 3)
+        self.assertEqual(
+            set(item["request_id"] for item in first["items"]),
+            set(item["request_id"] for item in second["items"]))
+        workflows = ai_manager.workflow_snapshot(limit=100)
+        matching = [
+            item for item in workflows["requests"]
+            if item.get("task_metadata", {}).get("event_id")
+            == "test-public-event-idempotent-001"
+        ]
+        self.assertEqual(len(matching), 3)
+        self.assertTrue(all(
+            item.get("task_metadata", {}).get("task") == "public_event_reaction"
+            for item in matching))
+
     def test_restart_recovery_rebuilds_only_still_pending_diplomatic_review_once(self):
         class DummyEngine(object):
             REGIONS = ["West"]
