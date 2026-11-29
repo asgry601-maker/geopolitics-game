@@ -22,6 +22,36 @@ class WorkflowLifecycleTests(unittest.TestCase):
         self.assertTrue(ok)
         return request
 
+    def test_provider_mailbox_delivers_highest_priority_first(self):
+        requests = []
+        for role in ("news_chat", "diplomacy", "player_chat"):
+            ok, request = ai_manager.create_workflow_request(
+                "game_engine", "game_runtime", "deepseek", role,
+                {"scope": "game_only", "prompt": {"messages": []}})
+            self.assertTrue(ok)
+            requests.append(request)
+        delivered = ai_manager.poll_messages("deepseek", limit=3)
+        delivered_roles = [item["recipient_role"] for item in delivered]
+        self.assertEqual(delivered_roles, ["player_chat", "diplomacy", "news_chat"])
+        priorities = [item["priority"] for item in delivered]
+        self.assertEqual(priorities, [100, 85, 60])
+        snapshot = ai_manager.workflow_snapshot(limit=3)
+        self.assertTrue(all("priority" in item for item in snapshot["requests"]))
+
+    def test_priority_override_is_bounded_and_fifo_is_stable(self):
+        for unused in range(2):
+            ok, request = ai_manager.create_workflow_request(
+                "game_engine", "game_runtime", "deepseek", "news_chat",
+                {"scope": "game_only"}, task_metadata={"priority": 500})
+            self.assertTrue(ok)
+        delivered = ai_manager.poll_messages("deepseek", limit=2)
+        self.assertEqual([item["priority"] for item in delivered], [100, 100])
+        self.assertLessEqual(delivered[0]["created_at"], delivered[1]["created_at"])
+
+    def test_priority_aging_adds_bounded_wait_bonus(self):
+        message = {"priority": 30, "created_at": 100.0}
+        self.assertEqual(ai_manager._message_priority_score(message, 100.0), 30.0)
+        self.assertEqual(ai_manager._message_priority_score(message, 10000.0), 50.0)
     def test_processing_claim_is_single_transition(self):
         request = self.create_request()
         first = ai_manager.mark_workflow_processing(
