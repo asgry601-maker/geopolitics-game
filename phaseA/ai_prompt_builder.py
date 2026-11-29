@@ -176,6 +176,15 @@ def build_prompt(provider, role, user_text=None, game_context=None):
                 "economic, humanitarian, mediation and peace-related topics. No operational "
                 "military, weapons, attack, targeting or deployment guidance."
             )
+        elif isinstance(task_data, dict) and task_data.get("task") == "conflict_proposal_chat_turn":
+            instruction += (
+                " For task=conflict_proposal_chat_turn, act as the named initiating_country. "
+                "Return the same conversation_id, proposal_id, initiating_country and counterpart plus reply. "
+                "Discuss only high-level political position, diplomatic implications, mediation, ceasefire options, "
+                "humanitarian consequences, sanctions and civilian impacts. Never change or claim to decide proposal "
+                "status. No tactics, weapons, targeting, deployment, combat logistics, attack planning or operational "
+                "military guidance."
+            )
         elif isinstance(task_data, dict) and task_data.get("task") == "inbox_message_chat_turn":
             instruction += (
                 " For task=inbox_message_chat_turn, act as the exact initiating_country in a "
