@@ -530,6 +530,61 @@ _PROCESSING_LEASE_SECONDS = 90
 _STALLED_RECOVERIES = 0
 _CAPACITY_REJECTIONS = {"global": 0, "provider": 0}
 _REQUESTS = {}
+_DEAD_LETTER_LIMIT = 200
+_DEAD_LETTERS = deque(maxlen=_DEAD_LETTER_LIMIT)
+
+def _dead_letter_error_code(error):
+    """Map diagnostics to an allowlisted code; never archive arbitrary exception text."""
+    value = str(error or "").strip().lower()
+    known = {
+        "worker_stalled", "network_timeout", "provider_timeout",
+        "provider_unavailable", "rate_limited", "circuit_open",
+        "request_expired", "provider_error",
+    }
+    if value in known:
+        return value
+    if value.startswith("invalid_response"):
+        return "invalid_response"
+    if value.startswith("worker_stalled"):
+        return "worker_stalled"
+    return "provider_error"
+
+def _archive_terminal_request_locked(request, now):
+    """Archive safe metadata once when a request reaches a terminal failure."""
+    status = request.get("status")
+    if status not in ("failed", "expired"):
+        return False
+    request_id = request.get("request_id")
+    if any(item.get("request_id") == request_id for item in _DEAD_LETTERS):
+        return False
+    _DEAD_LETTERS.append({
+        "request_id": request_id,
+        "recipient": request.get("recipient"),
+        "role": request.get("recipient_role"),
+        "status": status,
+        "created_at": request.get("created_at"),
+        "closed_at": request.get("updated_at", now),
+        "retry_count": request.get("retry_count", 0),
+        "priority": request.get("priority", 50),
+        "error_code": _dead_letter_error_code(request.get("error")),
+    })
+    return True
+
+def dead_letter_snapshot(limit=20):
+    """Return a bounded, read-only archive containing safe failure metadata only."""
+    try:
+        count = max(0, min(int(limit), 50))
+    except (TypeError, ValueError):
+        count = 20
+    with _LOCK:
+        records = list(_DEAD_LETTERS)
+        records.reverse()
+        return {
+            "count": len(_DEAD_LETTERS),
+            "max_entries": _DEAD_LETTER_LIMIT,
+            "records": [dict(item) for item in records[:count]],
+        }
+
 # Higher values are delivered first within each provider mailbox.
 # Waiting-time aging prevents low-priority work from being starved.
 _ROLE_PRIORITIES = {
@@ -585,6 +640,7 @@ def _expire_requests_locked(now):
                         and message.get("status") in ("pending", "received")):
                     message["status"] = "rejected"
                     break
+            _archive_terminal_request_locked(request, now)
             newly_expired.append(request_id)
             continue
         status = request.get("status")
@@ -632,6 +688,7 @@ def _expire_requests_locked(now):
             request["updated_at"] = now
             if mailbox_item is not None:
                 mailbox_item["status"] = "rejected"
+            _archive_terminal_request_locked(request, now)
             failed_stalled.append(request_id)
     for request_id in expired:
         _REQUESTS.pop(request_id, None)
@@ -775,6 +832,7 @@ def mark_workflow_processing(provider, request_id):
         if now > request.get("deadline", 0):
             request["status"] = "expired"
             request["updated_at"] = now
+            _archive_terminal_request_locked(request, now)
             return False, "request_expired"
         request["status"] = "processing"
         request["processing_started_at"] = now
@@ -807,12 +865,14 @@ def submit_workflow_response(provider, role, correlation_id, payload):
         if now > request.get("deadline", 0):
             request["status"] = "expired"
             request["updated_at"] = now
+            _archive_terminal_request_locked(request, now)
             return False, "request_expired"
         valid, reason = validate_role_payload(provider, role, payload)
         if not valid:
             request["status"] = "failed"
             request["error"] = "invalid_response:" + str(reason)
             request["updated_at"] = now
+            _archive_terminal_request_locked(request, now)
             _record_event("ai_response_rejected", provider, reason)
             return False, reason
         request["response"] = payload
@@ -858,6 +918,7 @@ def fail_workflow_request(provider, request_id, error, retryable=False):
             request["status"] = "failed"
         request["error"] = str(error)[:160]
         request["updated_at"] = now
+        _archive_terminal_request_locked(request, now)
     _record_event("ai_request_retry" if request.get("status") == "queued"
                   else "ai_request_failed", provider, str(error)[:120])
     return True, None
