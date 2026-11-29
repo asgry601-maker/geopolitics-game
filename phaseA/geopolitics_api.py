@@ -568,14 +568,29 @@ class Handler(BaseHTTPRequestHandler):
                             ignored += 1
                             continue
                         try:
-                            result = AI_PARTICIPATION.create_ai_invitations_from_diplomacy(
-                                current, staged.get("content"))
-                            created.extend(result.get("proposals", []))
-                            if result.get("skipped_countries"):
+                            content = staged.get("content")
+                            if (isinstance(content, dict)
+                                    and content.get("invitation_id")):
+                                result = AI_PARTICIPATION.record_ai_review_decision(
+                                    current,
+                                    content.get("invitation_id"),
+                                    content.get("reviewing_country"),
+                                    content.get("participation_decision"),
+                                    content.get("decision_summary", ""))
+                                created.append(result.get("proposal"))
                                 AI_MANAGER.record_event(
-                                    "ai_participation_duplicates_skipped",
+                                    "ai_country_review_recorded",
                                     provider="deepseek",
-                                    detail=",".join(result["skipped_countries"])[:200])
+                                    detail=str(content.get("reviewing_country"))[:80])
+                            else:
+                                result = AI_PARTICIPATION.create_ai_invitations_from_diplomacy(
+                                    current, content)
+                                created.extend(result.get("proposals", []))
+                                if result.get("skipped_countries"):
+                                    AI_MANAGER.record_event(
+                                        "ai_participation_duplicates_skipped",
+                                        provider="deepseek",
+                                        detail=",".join(result["skipped_countries"])[:200])
                         except ValueError as exc:
                             AI_MANAGER.record_event(
                                 "ai_participation_response_ignored",
