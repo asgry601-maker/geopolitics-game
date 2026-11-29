@@ -132,3 +132,39 @@ def public_snapshot(state, limit=100):
             "updated_date": str(item.get("updated_date", ""))[:20],
         })
     return result
+
+
+def create_ai_invitation_from_diplomacy(state, payload):
+    """Convert one validated DeepSeek diplomacy proposal into a pending invite.
+
+    The caller must already have verified the staged response identity as
+    DeepSeek/diplomacy. This function accepts only an AI-to-player request,
+    one named counterpart, and a pending abstract political position.
+    It never interprets the model response as an executable game command.
+    """
+    if not isinstance(state, dict) or not isinstance(payload, dict):
+        raise ValueError("invalid_diplomacy_input")
+    if payload.get("request_direction") not in (
+            "ai_requests_player", "ai_offers_player"):
+        raise ValueError("not_an_ai_to_player_request")
+    if payload.get("support_category") != "direct_conflict_participation":
+        raise ValueError("not_a_participation_proposal")
+    if payload.get("participation_status") != "pending":
+        raise ValueError("proposal_must_be_pending")
+
+    initiator = payload.get("counterpart")
+    player = state.get("player")
+    if not _country_exists(state, initiator):
+        raise ValueError("unknown_ai_counterpart")
+    if initiator == player:
+        raise ValueError("ai_counterpart_cannot_be_player")
+
+    # Multilateral proposals are represented as separate country-by-country
+    # invitations. A model cannot make several countries accept together.
+    participants = payload.get("participating_countries", [])
+    if not isinstance(participants, list) or len(participants) > 1:
+        raise ValueError("each_country_requires_separate_invitation")
+    if participants and participants[0] != initiator:
+        raise ValueError("counterpart_participant_mismatch")
+
+    return create_invitation(state, initiator, player, origin="ai")
