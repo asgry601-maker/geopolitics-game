@@ -66,6 +66,49 @@ class OrchestratorTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["reason"], "active_game_state_required")
 
+    def test_proactive_batch_is_reconstructed_after_process_restart(self):
+        state = {
+            "player": "Iran",
+            "game_date": "2099-12-29",
+            "world": {
+                "Iran": {}, "France": {}, "Japan": {}, "Brazil": {},
+                "Canada": {}, "Egypt": {},
+            },
+            "ai_diplomatic_initiatives": [],
+        }
+        ai_orchestrator._PROACTIVE_DAY = None
+        ai_orchestrator._PROACTIVE_CURSOR = 0
+        ai_orchestrator._PROACTIVE_PENDING = []
+        ai_orchestrator._PROACTIVE_RETRY_AFTER = {}
+        batches = []
+
+        def create_request(provider, role, game_state, engine,
+                           task_input=None, timeout_seconds=180):
+            import json
+            batches.append(json.loads(task_input)["initiating_country"])
+            return False, "temporary_queue_error"
+
+        with mock.patch.object(
+                ai_orchestrator.ai_response_gateway,
+                "create_internal_request", side_effect=create_request):
+            ai_orchestrator._schedule_proactive_diplomacy(
+                state, DummyEngine(), state["game_date"])
+            first_batch = list(batches)
+
+            # Simulate a fresh process: all scheduler globals are reset.
+            ai_orchestrator._PROACTIVE_DAY = None
+            ai_orchestrator._PROACTIVE_CURSOR = 0
+            ai_orchestrator._PROACTIVE_PENDING = []
+            ai_orchestrator._PROACTIVE_RETRY_AFTER = {}
+            batches[:] = []
+            ai_orchestrator._schedule_proactive_diplomacy(
+                state, DummyEngine(), state["game_date"])
+            restarted_batch = list(batches)
+
+        self.assertEqual(len(first_batch), 3)
+        self.assertEqual(restarted_batch, first_batch)
+
+
     def test_proactive_diplomacy_retries_transient_failure_same_day(self):
         state = {
             "player": "Iran",
