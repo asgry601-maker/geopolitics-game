@@ -559,7 +559,8 @@ def pending_diplomacy_participation_responses(limit=10):
                     or (content.get("support_category")
                         != "direct_conflict_participation"
                         and not content.get("initiating_country")
-                        and not content.get("proposal_id"))):
+                        and not content.get("proposal_id")
+                        and not content.get("meeting_id"))):
                 continue
             result.append(copy.deepcopy(item))
             if len(result) >= count:
