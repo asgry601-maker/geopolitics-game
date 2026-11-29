@@ -426,6 +426,31 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertEqual(updated["messages"][-1]["sender"], "ai")
         self.assertEqual(len(updated["messages"]), 3)
 
+    def test_chat_recovery_rebuilds_only_the_bound_latest_player_turn(self):
+        offer = ai_participation.create_ai_diplomatic_initiative(
+            self.state, {
+                "initiating_country": "Japan", "counterpart": "Iran",
+                "support_category": "mediation", "topic": "Peaceful talks",
+                "proposal_summary": "Discuss a peaceful diplomatic framework.",
+            })["initiative"]
+        conversation = ai_participation.start_initiative_conversation(
+            self.state, offer["id"])["conversation"]
+        task = ai_participation.add_player_chat_message(
+            self.state, conversation["id"], "Can we discuss peaceful terms?")
+        ai_participation.set_chat_pending_request(
+            self.state, conversation["id"], "old-request")
+        rebuilt = ai_participation.build_chat_recovery_task(
+            self.state, conversation["id"], "old-request")
+        self.assertEqual(rebuilt["task"], task["task"])
+        self.assertEqual(rebuilt["chat_history"][-1]["text"],
+                         "Can we discuss peaceful terms?")
+        updated = ai_participation.replace_chat_pending_request(
+            self.state, conversation["id"], "old-request", "new-request")
+        self.assertEqual(updated["pending_request_id"], "new-request")
+        with self.assertRaises(ValueError):
+            ai_participation.build_chat_recovery_task(
+                self.state, conversation["id"], "old-request")
+
     def test_chat_task_stays_within_prompt_input_limit(self):
         offer = ai_participation.create_ai_diplomatic_initiative(
             self.state, {
