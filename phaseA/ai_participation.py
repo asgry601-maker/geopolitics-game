@@ -1083,6 +1083,35 @@ def public_initiative_conversation(state, conversation_id):
 
 
 
+def _meeting_chat_history(messages, participants):
+    """Return a bounded, participant-only history with a strict field allowlist."""
+    if not isinstance(messages, list):
+        return []
+    allowed = set(item for item in participants if isinstance(item, str))
+    history = []
+    for item in messages[-12:]:
+        if not isinstance(item, dict):
+            continue
+        sender = item.get("sender_country")
+        body = item.get("body")
+        sequence = item.get("sequence")
+        if (sender not in allowed or not isinstance(body, str)
+                or not body.strip() or isinstance(sequence, bool)):
+            continue
+        try:
+            sequence = int(sequence)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if sequence < 1:
+            continue
+        history.append({
+            "sender_country": sender[:80],
+            "body": body[:1000],
+            "sequence": sequence,
+        })
+    return history
+
+
 def build_meeting_chat_task(state, session, responding_country):
     """Build a bounded reply task for one AI participant in a due meeting."""
     if not isinstance(state, dict) or not isinstance(session, dict):
@@ -1104,14 +1133,7 @@ def build_meeting_chat_task(state, session, responding_country):
     latest = messages[-1]
     if not isinstance(latest, dict) or latest.get("sender_country") != player:
         raise ValueError("latest_meeting_message_not_from_player")
-    history = []
-    for item in messages[-12:]:
-        if isinstance(item, dict):
-            history.append({
-                "sender_country": str(item.get("sender_country") or "")[:80],
-                "body": str(item.get("body") or "")[:1000],
-                "sequence": int(item.get("sequence") or 0),
-            })
+    history = _meeting_chat_history(messages, stored.get("participants") or [])
     return {
         "task": "meeting_chat_turn",
         "meeting_id": meeting_id,
@@ -1154,14 +1176,7 @@ def build_meeting_chat_recovery_task(state, meeting_id, responding_country,
             isinstance(item, dict) and item.get("sender_country") == player
             for item in messages[target_index + 1:]):
         raise ValueError("meeting_chat_recovery_turn_superseded")
-    history = []
-    for item in messages[-12:]:
-        if isinstance(item, dict):
-            history.append({
-                "sender_country": str(item.get("sender_country") or "")[:80],
-                "body": str(item.get("body") or "")[:1000],
-                "sequence": int(item.get("sequence") or 0),
-            })
+    history = _meeting_chat_history(messages, session.get("participants") or [])
     return {
         "task": "meeting_chat_turn", "meeting_id": meeting_id,
         "responding_country": responding_country,
