@@ -1717,6 +1717,30 @@ def is_current_player_chat_message(session, message_id, player_country):
     )
 
 
+
+def public_conversation_session_snapshot(s, viewer_country):
+    """Expose meeting summaries to the dashboard, never raw threads or private context."""
+    if not isinstance(s, dict) or not isinstance(viewer_country, str) or not viewer_country:
+        return []
+    allowed = (
+        "id", "participants", "topic", "initiator", "created_date", "updated_date",
+        "visibility_mode", "negotiation_type", "source", "status",
+        "meeting_status", "meeting_date", "live_ai_required", "chat_enabled",
+        "live_ai_status", "meeting_party_decisions", "meeting_accepted_by",
+        "agreement_proposal_id", "agreement_status",
+    )
+    result = []
+    for session in (s.get("conversation_sessions") or [])[-50:]:
+        if not isinstance(session, dict):
+            continue
+        participants = session.get("participants")
+        if not isinstance(participants, list) or viewer_country not in participants:
+            continue
+        summary = {key: session.get(key) for key in allowed if key in session}
+        summary["participants"] = list(participants)
+        result.append(summary)
+    return result
+
 def get_conversation_messages(s, conversation_id, viewer_country=None):
     """Return the thread only to a participating country; never publish it as news."""
     session = get_conversation_session(s, conversation_id)
