@@ -1185,8 +1185,8 @@ _RECOVERY_TASKS = (
     "initiative_chat_turn",
     "inbox_message_chat_turn",
     "conflict_proposal_chat_turn",
+    "meeting_chat_turn",
 )
-_SAFE_METADATA_TASKS = _RECOVERY_TASKS + ("public_event_reaction", "meeting_chat_turn")
 _SAFE_METADATA_TASKS = _RECOVERY_TASKS + ("public_event_reaction",)
 _RECOVERY_METADATA_KEYS = (
     "task", "invitation_id", "reviewing_country", "requesting_country",
