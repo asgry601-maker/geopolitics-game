@@ -17,10 +17,10 @@ def make_state():
         "game_date": "2026-11-30",
         "player": "ایران",
         "live_ai_active": True,
-        "world": {"ایران": {}, "آلمان": {}, "فرانسه": {}},
+        "world": {"ایران": {}, "آلمان": {}, "فرانسه": {}, "اسپانیا": {}},
         "conversation_sessions": [{
             "id": "CONV-000001",
-            "participants": ["ایران", "آلمان", "فرانسه"],
+            "participants": ["ایران", "آلمان", "اسپانیا"],
             "topic": "همکاری اقتصادی",
             "visibility_mode": "confidential",
             "meeting_status": "due",
@@ -87,7 +87,7 @@ class MeetingChatTests(unittest.TestCase):
         self.assertTrue(geopolitics.is_current_player_chat_message(
             state["conversation_sessions"][0], first["id"], "ایران"))
         geopolitics.append_conversation_message(
-            state, "CONV-000001", "فرانسه", "پاسخ فرانسه")
+            state, "CONV-000001", "اسپانیا", "پاسخ اسپانیا")
         self.assertTrue(geopolitics.is_current_player_chat_message(
             state["conversation_sessions"][0], first["id"], "ایران"))
 
