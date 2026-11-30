@@ -944,14 +944,15 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                     {"id": "m4", "sender_country": "Japan",
                      "body": "We can discuss civilian trade.", "sequence": "4",
                      "provider_payload": {"secret": "no"}},
-                    {"id": "m5", "sender_country": "Germany",
-                     "body": "bad sequence", "sequence": "not-a-number"},
+                    {"id": "m5", "sender_country": "Iran",
+                     "body": "latest player turn", "sequence": "not-a-number"},
                 ],
             }],
         }
         session = state["conversation_sessions"][0]
         task = ai_participation.build_meeting_chat_task(
             state, session, "Germany")
+        self.assertEqual(task["in_reply_to_message_id"], "m5")
         self.assertEqual(task["chat_history"], [
             {"sender_country": "Iran", "body": "Let's discuss cooperation.",
              "sequence": 1},
@@ -961,7 +962,7 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertNotIn("private_prompt", repr(task))
         self.assertNotIn("provider_payload", repr(task))
         rebuilt = ai_participation.build_meeting_chat_recovery_task(
-            state, "MEETING-1", "Germany", "m1")
+            state, "MEETING-1", "Germany", "m5")
         self.assertEqual(rebuilt["chat_history"], task["chat_history"])
         self.assertNotIn("forged sender", repr(rebuilt))
 
