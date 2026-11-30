@@ -433,6 +433,17 @@ CTYPES = {
 }
 
 
+def _meeting_chat_delivery_summary(meeting_id, responder, message):
+    """Return non-sensitive delivery metadata; message text stays in participant chat."""
+    message_id = message.get("id") if isinstance(message, dict) else None
+    return {
+        "type": "meeting_chat_reply",
+        "meeting_id": str(meeting_id or "")[:80],
+        "country": str(responder or "")[:80],
+        "message_id": str(message_id or "")[:120],
+    }
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -629,7 +640,11 @@ class Handler(BaseHTTPRequestHandler):
                                     current, meeting_id, responder, content.get("reply"))
                                 result["message"]["ai_request_id"] = request_id
                                 result["message"]["in_reply_to_message_id"] = reply_to
-                                created.append(result["message"])
+                                # This sync endpoint is not a participant-scoped
+                                # chat read. Return metadata only; the message body is
+                                # available solely through api/conversations/chat.
+                                created.append(_meeting_chat_delivery_summary(
+                                    meeting_id, responder, result.get("message")))
                                 AI_MANAGER.record_event(
                                     "ai_meeting_chat_reply_recorded",
                                     provider="deepseek", detail=str(responder)[:80])
