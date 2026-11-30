@@ -1694,6 +1694,29 @@ def append_conversation_message(s, conversation_id, actor_country, message):
     return dict(ok=True, message=item, session=session)
 
 
+
+
+def is_current_player_chat_message(session, message_id, player_country):
+    """Allow multiple AI replies to one player message, but reject superseded turns."""
+    if not isinstance(session, dict) or not isinstance(message_id, str) or not message_id:
+        return False
+    messages = session.get("messages") or []
+    target_index = None
+    for index, item in enumerate(messages):
+        if isinstance(item, dict) and item.get("id") == message_id:
+            target_index = index
+            if item.get("sender_country") != player_country:
+                return False
+            break
+    if target_index is None:
+        return False
+    # Intervening AI replies are valid; a newer player message starts a new turn.
+    return not any(
+        isinstance(item, dict) and item.get("sender_country") == player_country
+        for item in messages[target_index + 1:]
+    )
+
+
 def get_conversation_messages(s, conversation_id, viewer_country=None):
     """Return the thread only to a participating country; never publish it as news."""
     session = get_conversation_session(s, conversation_id)
