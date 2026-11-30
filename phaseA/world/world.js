@@ -3091,7 +3091,17 @@ function dashSectionHtml(r, isPlayer, tab) {
           var agreementStatusLabels = {pending:'پیشنهاد پیمان/اتحاد در انتظار پاسخ',accepted:'پیمان/اتحاد پذیرفته شده',rejected:'پیشنهاد پیمان/اتحاد رد شده',cancelled:'پیشنهاد پیمان/اتحاد لغو شده',completed:'توافق تکمیل شده'};
           h += '<div class="muted small">وضعیت توافق مرتبط: '+dashEsc(agreementStatusLabels[session.agreement_status] || session.agreement_status || 'نامشخص')+' · شناسه: '+dashEsc(session.agreement_proposal_id)+'</div>';
         }
-        h += '<div class="muted small">وضعیت گفت‌وگو: قفل تا فعال‌سازی هوش مصنوعی زنده و رسیدن موعد نشست.</div>';
+        if (session.meeting_status === 'due' && session.chat_enabled && ST.live_ai_active) {
+          var chatKey = String(session.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+          h += '<div class="meetingChatBox" style="margin-top:10px;padding-top:9px;border-top:1px solid #31445e">';
+          h += '<b>💬 گفت‌وگوی زنده نشست</b><div class="muted small">پیام‌های این بخش فقط برای اعضای نشست قابل مشاهده‌اند.</div>';
+          h += '<div id="meetingChatMessages_'+dashEsc(chatKey)+'" class="meetingChatMessages" aria-live="polite"><div class="muted small">در حال دریافت پیام‌ها…</div></div>';
+          h += '<div class="row" style="gap:6px;margin-top:7px"><input type="text" maxlength="2000" id="meetingChatInput_'+dashEsc(chatKey)+'" placeholder="پیام خود را بنویس…" style="flex:1;min-width:120px">';
+          h += '<button type="button" class="dashActionBtn" data-meeting-chat-send="'+dashEsc(session.id||'')+'" data-chat-key="'+dashEsc(chatKey)+'">ارسال</button></div>';
+          h += '</div>';
+        } else {
+          h += '<div class="muted small">وضعیت گفت‌وگو: '+(session.meeting_status === 'due' ? 'برای این نشست گفت‌وگوی زنده فعال نیست.' : 'قفل تا رسیدن موعد نشست و فعال‌سازی هوش مصنوعی زنده.')+'</div>';
+        }
         if (session.meeting_status === 'confirmed' || session.meeting_status === 'due') {
           h += '<div class="meetingManageBox" style="margin-top:8px;padding-top:8px;border-top:1px solid #31445e">';
           h += '<label class="muted small">تاریخ جدید نشست <input type="date" data-meeting-date-for="'+dashEsc(session.id||'')+'" min="'+dashEsc(calendarNextDate())+'" value="'+dashEsc(session.meeting_date||'')+'" style="max-width:170px"></label> ';
@@ -3226,6 +3236,33 @@ function bindTribuneMeetingControls(box) {
   };
 }
 
+function loadMeetingChatThread(conversationId, chatKey, attempt) {
+  if (!conversationId || !chatKey) return;
+  var target=el('meetingChatMessages_'+chatKey);
+  if(!target) return;
+  getJSON('api/conversations/chat?conversation_id='+encodeURIComponent(conversationId),function(result){
+    if(!result || !result.ok || !result.conversation) {
+      target.innerHTML='<div class="muted small">دریافت پیام‌های نشست ممکن نشد.</div>';
+      return;
+    }
+    var messages=result.conversation.messages||[];
+    var html='';
+    for(var i=0;i<messages.length;i++){
+      var item=messages[i]||{};
+      var mine=ST && item.sender_country===ST.player;
+      html+='<div class="dashCard" style="margin:5px 0;padding:7px">';
+      html+='<div class="row"><b>'+dashEsc(item.sender_country||'کشور')+'</b><span class="muted small">'+dashEsc(item.date||'')+'</span></div>';
+      html+='<div style="white-space:pre-wrap;overflow-wrap:anywhere">'+dashEsc(item.body||'')+'</div></div>';
+    }
+    target.innerHTML=html||'<div class="muted small">هنوز پیامی در این نشست ثبت نشده است.</div>';
+    if(attempt<20 && result.conversation.meeting_status==='due' && ST && ST.live_ai_active) {
+      window.setTimeout(function(){loadMeetingChatThread(conversationId,chatKey,attempt+1);},3000);
+    }
+  },function(){
+    target.innerHTML='<div class="muted small">اتصال به تاریخچه گفت‌وگو برقرار نشد.</div>';
+  });
+}
+
 function renderCountryPanel(r) {
   LAST_COUNTRY_R = r;
   var box = el('countryInfo');
@@ -3247,6 +3284,24 @@ function renderCountryPanel(r) {
   if (DASH_TAB !== 'industry' && PROV.sel) h += provPanelHtml();
   if (!isPlayer && ST) h += '<div class="dashNote">کشور انتخاب‌شده فقط در حالت مشاهده است؛ کشور تحت مدیریت شما همچنان «'+dashEsc(ST.player)+'» است.</div>';
   box.innerHTML = h;
+  var meetingChats = box.querySelectorAll('[data-meeting-chat-send]');
+  for (var mc=0;mc<meetingChats.length;mc++) {
+    loadMeetingChatThread(meetingChats[mc].getAttribute('data-meeting-chat-send'), meetingChats[mc].getAttribute('data-chat-key'), 0);
+    meetingChats[mc].onclick = function() {
+      var button=this, conversationId=button.getAttribute('data-meeting-chat-send');
+      var key=button.getAttribute('data-chat-key');
+      var input=el('meetingChatInput_'+key);
+      var message=input?input.value.replace(/^\\s+|\\s+$/g,''):'';
+      if(!message){flash('ابتدا پیام خود را بنویس.');return;}
+      button.disabled=true;
+      postJSON('api/conversations/chat',{conversation_id:conversationId,message:message},function(result){
+        button.disabled=false;
+        if(!result || !result.ok){flash((result&&result.error)||'پیام ارسال نشد.');return;}
+        if(input)input.value='';
+        loadMeetingChatThread(conversationId,key,0);
+      },function(code,response){button.disabled=false;flash(netErrMsg(code,response)+' — پیام ارسال نشد.');});
+    };
+  }
   var btns = box.querySelectorAll('[data-dash-tab]');
   for (var b=0;b<btns.length;b++) btns[b].onclick = (function(id){return function(){dashSelectTab(id);};})(btns[b].getAttribute('data-dash-tab'));
   provAfterPanel();
