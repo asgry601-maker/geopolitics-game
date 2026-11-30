@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 game_state.json
 game_state.json.tmp
+
+# Local AI provider credentials must never enter version control.
+api_key.local
