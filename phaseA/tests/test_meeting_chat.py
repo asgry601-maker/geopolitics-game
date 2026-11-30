@@ -20,7 +20,7 @@ def make_state():
         "world": {"ایران": {}, "آلمان": {}, "فرانسه": {}},
         "conversation_sessions": [{
             "id": "CONV-000001",
-            "participants": ["ایران", "آلمان"],
+            "participants": ["ایران", "آلمان", "فرانسه"],
             "topic": "همکاری اقتصادی",
             "visibility_mode": "confidential",
             "meeting_status": "due",
