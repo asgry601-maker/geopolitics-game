@@ -21,9 +21,20 @@ _MAX_TOPICS = 30
 
 
 _PRIVATE_VISIBILITY_VALUES = set((
-    "secret", "confidential", "private", "hidden", "non_public",
-    "محرمانه", "خصوصی", "مخفی", "غیرعلنی",
+    "secret", "confidential", "private", "hidden", "nonpublic",
+    "notpublic", "unpublished", "restricted",
+    "محرمانه", "خصوصی", "مخفی", "غیرعلنی", "غیرعمومی",
 ))
+
+
+def _normalize_visibility(value):
+    """Normalize common separators and Persian joiners before classification."""
+    if not isinstance(value, str):
+        return ""
+    normalized = value.strip().lower()
+    for separator in ("-", "_", " ", "\u200c", "\u200f", "\u200e"):
+        normalized = normalized.replace(separator, "")
+    return normalized
 
 
 def _is_public_visibility(record):
@@ -33,14 +44,12 @@ def _is_public_visibility(record):
     if record.get("is_public") is False or record.get("public") is False:
         return False
     for field in ("visibility_mode", "visibility"):
-        value = record.get(field)
-        if isinstance(value, str) and value.strip().lower() in _PRIVATE_VISIBILITY_VALUES:
+        if _normalize_visibility(record.get(field)) in _PRIVATE_VISIBILITY_VALUES:
             return False
     details = record.get("details")
     if isinstance(details, dict):
         for field in ("visibility_mode", "visibility"):
-            value = details.get(field)
-            if isinstance(value, str) and value.strip().lower() in _PRIVATE_VISIBILITY_VALUES:
+            if _normalize_visibility(details.get(field)) in _PRIVATE_VISIBILITY_VALUES:
                 return False
     return True
 
