@@ -77,6 +77,38 @@ class MeetingChatTests(unittest.TestCase):
             geopolitics.append_conversation_message(
                 state, "CONV-000001", "ایران", "x" * 2001)
 
+
+    def test_multiple_ai_replies_can_follow_same_player_message(self):
+        state = make_state()
+        first = geopolitics.append_conversation_message(
+            state, "CONV-000001", "ایران", "پیشنهاد مشترک")["message"]
+        geopolitics.append_conversation_message(
+            state, "CONV-000001", "آلمان", "پاسخ آلمان")
+        self.assertTrue(geopolitics.is_current_player_chat_message(
+            state["conversation_sessions"][0], first["id"], "ایران"))
+        geopolitics.append_conversation_message(
+            state, "CONV-000001", "فرانسه", "پاسخ فرانسه")
+        self.assertTrue(geopolitics.is_current_player_chat_message(
+            state["conversation_sessions"][0], first["id"], "ایران"))
+
+    def test_new_player_message_supersedes_older_ai_reply_turn(self):
+        state = make_state()
+        first = geopolitics.append_conversation_message(
+            state, "CONV-000001", "ایران", "پیام اول")["message"]
+        geopolitics.append_conversation_message(
+            state, "CONV-000001", "آلمان", "پاسخ")
+        geopolitics.append_conversation_message(
+            state, "CONV-000001", "ایران", "پیام دوم")
+        self.assertFalse(geopolitics.is_current_player_chat_message(
+            state["conversation_sessions"][0], first["id"], "ایران"))
+
+    def test_ai_message_cannot_be_used_as_player_turn_anchor(self):
+        state = make_state()
+        ai_message = geopolitics.append_conversation_message(
+            state, "CONV-000001", "آلمان", "پاسخ")["message"]
+        self.assertFalse(geopolitics.is_current_player_chat_message(
+            state["conversation_sessions"][0], ai_message["id"], "ایران"))
+
     def test_duplicate_session_id_fails_closed(self):
         state = make_state()
         state["conversation_sessions"].append(dict(
