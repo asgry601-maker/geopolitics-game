@@ -613,9 +613,8 @@ class Handler(BaseHTTPRequestHandler):
                                         or responder == current.get("player")
                                         or responder not in (session.get("participants") or [])):
                                     raise ValueError("meeting_chat_no_longer_eligible")
-                                messages = session.get("messages") or []
-                                if (not messages or messages[-1].get("id") != reply_to
-                                        or messages[-1].get("sender_country") != current.get("player")):
+                                if not G.is_current_player_chat_message(
+                                        session, reply_to, current.get("player")):
                                     raise ValueError("meeting_chat_player_message_changed")
                                 if any(isinstance(item, dict)
                                        and item.get("ai_request_id") == request_id
