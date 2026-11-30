@@ -592,7 +592,46 @@ class Handler(BaseHTTPRequestHandler):
                             continue
                         try:
                             content = staged.get("content")
-                            if (isinstance(content, dict)
+                            task_meta = workflow.get("task_metadata") or {}
+                            if task_meta.get("task") == "meeting_chat_turn":
+                                meeting_id = task_meta.get("meeting_id")
+                                responder = task_meta.get("responding_country")
+                                reply_to = task_meta.get("in_reply_to_message_id")
+                                if (not isinstance(content, dict)
+                                        or content.get("meeting_id") != meeting_id
+                                        or content.get("responding_country") != responder
+                                        or content.get("in_reply_to_message_id") != reply_to
+                                        or not isinstance(content.get("reply"), str)
+                                        or not content.get("reply").strip()
+                                        or len(content.get("reply")) > 2000):
+                                    raise ValueError("meeting_chat_reply_payload_mismatch")
+                                session = G.get_conversation_session(current, meeting_id)
+                                if (not session
+                                        or session.get("meeting_status") != "due"
+                                        or not session.get("chat_enabled")
+                                        or not current.get("live_ai_active")
+                                        or responder == current.get("player")
+                                        or responder not in (session.get("participants") or [])):
+                                    raise ValueError("meeting_chat_no_longer_eligible")
+                                messages = session.get("messages") or []
+                                if (not messages or messages[-1].get("id") != reply_to
+                                        or messages[-1].get("sender_country") != current.get("player")):
+                                    raise ValueError("meeting_chat_player_message_changed")
+                                if any(isinstance(item, dict)
+                                       and item.get("ai_request_id") == request_id
+                                       for item in messages):
+                                    AI_RESPONSE_GATEWAY.mark_staged_response_delivered(
+                                        request_id, "diplomacy_ui")
+                                    continue
+                                result = G.append_conversation_message(
+                                    current, meeting_id, responder, content.get("reply"))
+                                result["message"]["ai_request_id"] = request_id
+                                result["message"]["in_reply_to_message_id"] = reply_to
+                                created.append(result["message"])
+                                AI_MANAGER.record_event(
+                                    "ai_meeting_chat_reply_recorded",
+                                    provider="deepseek", detail=str(responder)[:80])
+                            elif (isinstance(content, dict)
                                     and content.get("initiating_country")):
                                 task_meta = workflow.get("task_metadata") or {}
                                 if (task_meta.get("task") != "proactive_diplomatic_initiative"
