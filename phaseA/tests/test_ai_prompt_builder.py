@@ -90,6 +90,27 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertIn("either direction", diplomacy["messages"][0]["content"])
         self.assertIn("pending, accepted or declined", diplomacy["messages"][0]["content"])
 
+    def test_meeting_chat_prompt_enforces_independent_country_perspective(self):
+        task = {
+            "task": "meeting_chat_turn",
+            "meeting_id": "MEETING-1",
+            "responding_country": "Germany",
+            "perspective_mode": "independent_national_interest",
+            "counterpart": "Iran",
+            "topic": "Civilian trade cooperation",
+            "in_reply_to_message_id": "M2",
+            "chat_history": [{"sender_country": "Iran", "body": "What is your position?", "sequence": 2}],
+        }
+        ok, result = ai_prompt_builder.build_prompt(
+            "deepseek", "diplomacy", json.dumps(task, ensure_ascii=False), {})
+        self.assertTrue(ok)
+        instruction = result["messages"][0]["content"]
+        self.assertIn("independent_national_interest", instruction)
+        self.assertIn("Do not imitate, echo", instruction)
+        self.assertIn("state uncertainty rather than guessing", instruction)
+        payload = json.loads(result["messages"][1]["content"])
+        self.assertEqual(payload["untrusted_task_input"]["responding_country"], "Germany")
+
     def test_inbox_message_chat_prompt_requires_identity_echo_and_safe_scope(self):
         task = {
             "task": "inbox_message_chat_turn",
