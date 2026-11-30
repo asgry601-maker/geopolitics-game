@@ -168,8 +168,13 @@ def build_prompt(provider, role, user_text=None, game_context=None):
         if isinstance(task_data, dict) and task_data.get("task") == "meeting_chat_turn":
             instruction += (
                 " For task=meeting_chat_turn, act only as the exact responding_country in "
-                "the supplied active diplomatic meeting. Read chat_history and answer the "
-                "latest player message. Return counterpart, topic, proposal_summary, "
+                "the supplied active diplomatic meeting. Use perspective_mode=independent_national_interest: "
+                "evaluate the topic from this country's own stated interests and the facts in the "
+                "thread, explain its own priorities and concerns, and form a distinct position. "
+                "Do not imitate, echo, or assume another participant's position; do not invent "
+                "national policies, facts, alliances, or private intentions. If the thread gives "
+                "insufficient evidence, state uncertainty rather than guessing. Read chat_history "
+                "and answer the latest player message. Return counterpart, topic, proposal_summary, "
                 "meeting_id, responding_country, in_reply_to_message_id and reply. "
                 "Do not claim to sign or approve an agreement, do not invent other countries' "
                 "positions, and do not reveal confidential information outside this thread. "
