@@ -1677,7 +1677,24 @@ def append_conversation_message(s, conversation_id, actor_country, message):
     messages = session.setdefault("messages", [])
     if not isinstance(messages, list):
         raise ValueError("ساختار پیام‌های نشست معتبر نیست.")
-    sequence = int(session.get("message_sequence", 0)) + 1
+    # Persisted sessions may predate message_sequence or contain a stale
+    # counter. Derive the next value from both sources to avoid duplicate IDs.
+    sequence = 0
+    try:
+        sequence = max(0, int(session.get("message_sequence", 0)))
+    except (TypeError, ValueError, OverflowError):
+        sequence = 0
+    for previous in messages:
+        if not isinstance(previous, dict):
+            continue
+        value = previous.get("sequence")
+        if isinstance(value, bool):
+            continue
+        try:
+            sequence = max(sequence, int(value))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    sequence += 1
     session["message_sequence"] = sequence
     item = {
         "id": "%s-M%04d" % (conversation_id, sequence),
