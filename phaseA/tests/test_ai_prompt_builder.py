@@ -109,7 +109,8 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertIn("Do not imitate, echo", instruction)
         self.assertIn("state uncertainty rather than guessing", instruction)
         payload = json.loads(result["messages"][1]["content"])
-        self.assertEqual(payload["untrusted_task_input"]["responding_country"], "Germany")
+        task_payload = json.loads(payload["untrusted_task_input"])
+        self.assertEqual(task_payload["responding_country"], "Germany")
 
     def test_inbox_message_chat_prompt_requires_identity_echo_and_safe_scope(self):
         task = {
