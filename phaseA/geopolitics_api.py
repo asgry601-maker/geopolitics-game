@@ -616,6 +616,9 @@ class Handler(BaseHTTPRequestHandler):
                                 if not G.is_current_player_chat_message(
                                         session, reply_to, current.get("player")):
                                     raise ValueError("meeting_chat_player_message_changed")
+                                messages = session.get("messages") or []
+                                if not isinstance(messages, list):
+                                    raise ValueError("meeting_chat_messages_invalid")
                                 if any(isinstance(item, dict)
                                        and item.get("ai_request_id") == request_id
                                        for item in messages):
