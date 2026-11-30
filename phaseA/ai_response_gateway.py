@@ -173,6 +173,7 @@ def recover_pending_diplomatic_workflows(state, engine, limit=20):
         "initiative_chat_turn",
         "inbox_message_chat_turn",
         "conflict_proposal_chat_turn",
+        "meeting_chat_turn",
     )
     snapshot = ai_manager.workflow_snapshot(limit=100)
     result = {"recovered": 0, "skipped": 0, "failed": 0,
@@ -232,6 +233,11 @@ def recover_pending_diplomatic_workflows(state, engine, limit=20):
                     raise ValueError("review_no_longer_pending")
                 task = ai_participation.build_independent_review_task(state, proposal)
 
+            elif task_kind == "meeting_chat_turn":
+                task = ai_participation.build_meeting_chat_recovery_task(
+                    state, metadata.get("meeting_id"),
+                    metadata.get("responding_country"),
+                    metadata.get("in_reply_to_message_id"))
             elif task_kind == "proactive_diplomatic_initiative":
                 country = metadata.get("initiating_country")
                 current_day = str(state.get("game_date") or "")
