@@ -281,7 +281,7 @@ def api_state(s):
         player_sanction_history=(s.get("player_sanction_history") or [])[-50:],
         inbox_messages=(s.get("inbox_messages") or [])[-100:],
         inbox_unread_count=sum(1 for item in (s.get("inbox_messages") or []) if isinstance(item, dict) and item.get("status") == "unread"),
-        conversation_sessions=(s.get("conversation_sessions") or [])[-50:],
+        conversation_sessions=G.public_conversation_session_snapshot(s, P),
         ai_diplomatic_conversations=[dict(item) for item in (s.get("ai_diplomatic_conversations") or [])[-50:] if isinstance(item, dict) and item.get("player_country") == P],
         conversation_sequence=s.get("conversation_sequence", 0),
         calendar_events=(s.get("calendar_events") or [])[-300:],
