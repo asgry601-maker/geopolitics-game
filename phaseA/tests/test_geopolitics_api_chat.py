@@ -17,6 +17,24 @@ import geopolitics_api
 
 
 class ConversationChatApiTests(unittest.TestCase):
+    def test_meeting_chat_sync_summary_never_contains_message_body(self):
+        summary = geopolitics_api._meeting_chat_delivery_summary(
+            "CONFIDENTIAL-1", "Germany", {
+                "id": "CONFIDENTIAL-1-M0002",
+                "body": "SECRET_MEETING_REPLY",
+                "visibility_mode": "confidential",
+                "private_context": "SECRET_CONTEXT_VALUE",
+            })
+        self.assertEqual(summary, {
+            "type": "meeting_chat_reply",
+            "meeting_id": "CONFIDENTIAL-1",
+            "country": "Germany",
+            "message_id": "CONFIDENTIAL-1-M0002",
+        })
+        self.assertNotIn("SECRET_MEETING_REPLY", repr(summary))
+        self.assertNotIn("SECRET_CONTEXT_VALUE", repr(summary))
+        self.assertNotIn("visibility_mode", summary)
+
     def test_post_chat_returns_only_safe_message_not_private_session(self):
         state = {
             "game_date": "2026-11-30",
