@@ -52,6 +52,26 @@ class MeetingChatTests(unittest.TestCase):
             geopolitics.get_conversation_messages(
                 state, "CONV-000001", "فرانسه")
 
+    def test_dashboard_session_snapshot_hides_threads_context_and_nonparticipant_sessions(self):
+        state = make_state()
+        session = state["conversation_sessions"][0]
+        session["context"] = {"private_negotiation_notes": "secret context"}
+        session["messages"] = [{
+            "id": "secret-message", "sender_country": "ایران",
+            "body": "متن محرمانه نشست",
+        }]
+        state["conversation_sessions"].append({
+            "id": "OTHER-SESSION", "participants": ["آلمان"],
+            "topic": "جلسه دیگر", "messages": [{"body": "نباید دیده شود"}],
+        })
+        snapshot = geopolitics.public_conversation_session_snapshot(state, "ایران")
+        self.assertEqual(len(snapshot), 1)
+        self.assertEqual(snapshot[0]["id"], "CONV-000001")
+        self.assertEqual(snapshot[0]["visibility_mode"], "confidential")
+        self.assertNotIn("messages", snapshot[0])
+        self.assertNotIn("context", snapshot[0])
+        self.assertNotIn("private_negotiation_notes", str(snapshot[0]))
+
     def test_chat_stays_locked_before_meeting_is_due(self):
         state = make_state()
         session = state["conversation_sessions"][0]
