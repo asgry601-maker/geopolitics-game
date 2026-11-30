@@ -206,6 +206,54 @@ class OrchestratorTests(unittest.TestCase):
         create.assert_not_called()
 
 
+    def test_due_meeting_chat_does_not_queue_duplicate_active_turns(self):
+        state = {
+            "player": "Iran", "game_date": "2099-12-31",
+            "live_ai_active": True,
+            "world": {"Iran": {}, "France": {}, "Japan": {}},
+            "conversation_sessions": [{
+                "id": "CONV-CHAT-IDEMPOTENT",
+                "participants": ["Iran", "France", "Japan"],
+                "meeting_status": "due", "chat_enabled": True,
+                "visibility_mode": "confidential",
+                "messages": [{
+                    "id": "PLAYER-MSG-1", "sender_country": "Iran",
+                    "body": "Discuss a peaceful economic agreement.", "sequence": 1,
+                }],
+            }],
+        }
+        queued = []
+        active = set()
+
+        def create_request(provider, role, game_state, engine,
+                           task_input=None, timeout_seconds=180):
+            import json
+            task = json.loads(task_input)
+            queued.append(task["responding_country"])
+            active.add(task["responding_country"])
+            return True, {"request_id": "idempotent-" + task["responding_country"]}
+
+        def find_active(provider, role, task):
+            return task["responding_country"] in active
+
+        with mock.patch.object(
+                ai_orchestrator.ai_provider_adapters, "provider_configuration",
+                return_value={"configured": True}), mock.patch.object(
+                ai_orchestrator.ai_manager, "find_active_workflow",
+                side_effect=find_active), mock.patch.object(
+                ai_orchestrator.ai_response_gateway, "create_internal_request",
+                side_effect=create_request):
+            first = ai_orchestrator._schedule_due_meeting_chat_turns(
+                state, DummyEngine())
+            second = ai_orchestrator._schedule_due_meeting_chat_turns(
+                state, DummyEngine())
+
+        self.assertEqual(first["queued"], 2)
+        self.assertEqual(second["queued"], 0)
+        self.assertEqual(set(queued), {"France", "Japan"})
+        self.assertEqual(len(queued), 2)
+
+
     def test_due_meeting_chat_queues_one_reply_per_ai_participant(self):
         state = {
             "player": "Iran", "game_date": "2099-12-31",
