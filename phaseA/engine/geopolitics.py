@@ -1742,17 +1742,38 @@ def public_conversation_session_snapshot(s, viewer_country):
     return result
 
 def get_conversation_messages(s, conversation_id, viewer_country=None):
-    """Return the thread only to a participating country; never publish it as news."""
+    """Return a participant-scoped, allowlisted thread; never expose raw records."""
     session = get_conversation_session(s, conversation_id)
-    if not session or viewer_country not in (session.get("participants") or []):
+    participants = session.get("participants") if isinstance(session, dict) else []
+    if not session or viewer_country not in (participants or []):
         raise ValueError("نشست یا دسترسی به گفت‌وگو معتبر نیست.")
+    # Message records may acquire internal fields as the AI workflow evolves.
+    # Only the small set needed by the chat UI is allowed through this route.
+    safe_messages = []
+    for item in session.get("messages") or []:
+        if not isinstance(item, dict):
+            continue
+        sender = item.get("sender_country")
+        body = item.get("body")
+        if sender not in (participants or []) or not isinstance(body, str):
+            continue
+        message = {
+            "id": str(item.get("id") or "")[:80],
+            "sender_country": sender,
+            "body": body[:2000],
+            "date": str(item.get("date") or "")[:20],
+        }
+        sequence = item.get("sequence")
+        if isinstance(sequence, int) and not isinstance(sequence, bool):
+            message["sequence"] = sequence
+        safe_messages.append(message)
     return {
         "conversation_id": session.get("id"),
         "topic": session.get("topic"),
         "meeting_status": session.get("meeting_status"),
         "chat_enabled": bool(session.get("chat_enabled")),
         "visibility_mode": session.get("visibility_mode", "public"),
-        "messages": list(session.get("messages") or []),
+        "messages": safe_messages,
     }
 
 
