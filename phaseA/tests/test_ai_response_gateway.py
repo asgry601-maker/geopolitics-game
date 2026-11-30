@@ -376,6 +376,63 @@ class GatewayTests(unittest.TestCase):
         finally:
             ai_manager.configure_persistence(old_path, load=False)
 
+    def test_restart_recovery_rebuilds_pending_multicountry_meeting_chat_turn(self):
+        class DummyEngine(object):
+            REGIONS = ["West"]
+            INCOME_K = 0.15
+
+            @staticmethod
+            def get_rel(state, left, right):
+                return 0
+
+        old_path = ai_manager._PERSISTENCE_PATH
+        state = {
+            "player": "Iran", "game_date": "2026-11-30",
+            "live_ai_active": True,
+            "world": {"Iran": {"eco": 100, "stab": 70, "money": 50, "region": "West"},
+                      "Germany": {"eco": 90, "stab": 65, "money": 40, "region": "West"},
+                      "Spain": {"eco": 80, "stab": 60, "money": 30, "region": "West"}},
+            "conversation_sessions": [{
+                "id": "MEETING-RECOVERY-001",
+                "participants": ["Iran", "Germany", "Spain"],
+                "topic": "Economic cooperation", "visibility_mode": "confidential",
+                "meeting_status": "due", "chat_enabled": True,
+                "messages": [{"id": "MEETING-RECOVERY-001-M0001",
+                              "sender_country": "Iran", "body": "Discuss cooperation",
+                              "sequence": 1}],
+            }],
+        }
+        try:
+            with tempfile.TemporaryDirectory() as directory:
+                path = os.path.join(directory, "meeting-chat-workflow.json")
+                ai_manager.configure_persistence(path, load=False)
+                task = ai_participation.build_meeting_chat_task(
+                    state, state["conversation_sessions"][0], "Spain")
+                ok, original = ai_response_gateway.create_internal_request(
+                    "deepseek", "diplomacy", state, DummyEngine(),
+                    task_input=json.dumps(task), timeout_seconds=300)
+                self.assertTrue(ok)
+                with ai_manager._LOCK:
+                    ai_manager._REQUESTS[original["request_id"]]["status"] = "queued"
+                    ai_manager._persist_state_locked()
+                    ai_manager._REQUESTS.clear()
+                    ai_manager._MESSAGES.clear()
+                    ai_manager._DEAD_LETTERS.clear()
+                ai_manager.configure_persistence(path, load=True)
+                recovered = ai_response_gateway.recover_pending_diplomatic_workflows(
+                    state, DummyEngine())
+                self.assertEqual(recovered["recovered"], 1)
+                replacement_id = recovered["items"][0]["replacement_request_id"]
+                replacement = ai_manager.get_workflow_request(replacement_id)
+                self.assertEqual(replacement["status"], "queued")
+                self.assertEqual(replacement["task_metadata"]["task"], "meeting_chat_turn")
+                self.assertEqual(replacement["task_metadata"]["responding_country"], "Spain")
+                second = ai_response_gateway.recover_pending_diplomatic_workflows(
+                    state, DummyEngine())
+                self.assertEqual(second["recovered"], 0)
+        finally:
+            ai_manager.configure_persistence(old_path, load=False)
+
     def test_restart_recovery_rebuilds_diplomatic_chat_and_rebinds_conversation(self):
         class DummyEngine(object):
             REGIONS = ["West"]
