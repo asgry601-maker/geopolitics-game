@@ -1048,7 +1048,16 @@ class Handler(BaseHTTPRequestHandler):
                         current, body.get("conversation_id"),
                         current.get("player"), body.get("message"))
                     G.save(current)
-                self._json(dict(result, state=api_state(get_state(True))))
+                    raw_message = result.get("message") or {}
+                    safe_message = {
+                        key: raw_message[key]
+                        for key in ("id", "sender_country", "body", "date", "sequence")
+                        if key in raw_message
+                    }
+                # Never serialize result["session"]: it contains the full
+                # participant thread and private meeting context.
+                self._json(dict(ok=True, message=safe_message,
+                                state=api_state(get_state(True))))
             except ValueError as exc:
                 self._json(dict(ok=False, error=str(exc)), 400)
             except Exception as exc:
