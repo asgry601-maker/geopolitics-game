@@ -921,5 +921,49 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
                 self.state, session, "France")
 
 
+
+    def test_meeting_chat_tasks_filter_untrusted_history_fields_and_senders(self):
+        state = {
+            "player": "Iran",
+            "live_ai_active": True,
+            "conversation_sessions": [{
+                "id": "MEETING-1",
+                "participants": ["Iran", "Germany", "Japan"],
+                "meeting_status": "due",
+                "chat_enabled": True,
+                "visibility_mode": "confidential",
+                "topic": "Economic cooperation",
+                "messages": [
+                    {"id": "m1", "sender_country": "Iran",
+                     "body": "Let's discuss cooperation.", "sequence": 1,
+                     "private_prompt": "must not enter model history"},
+                    {"id": "m2", "sender_country": "Outside",
+                     "body": "forged sender", "sequence": 2},
+                    {"id": "m3", "sender_country": "Germany",
+                     "body": "   ", "sequence": 3},
+                    {"id": "m4", "sender_country": "Japan",
+                     "body": "We can discuss civilian trade.", "sequence": "4",
+                     "provider_payload": {"secret": "no"}},
+                    {"id": "m5", "sender_country": "Germany",
+                     "body": "bad sequence", "sequence": "not-a-number"},
+                ],
+            }],
+        }
+        session = state["conversation_sessions"][0]
+        task = ai_participation.build_meeting_chat_task(
+            state, session, "Germany")
+        self.assertEqual(task["chat_history"], [
+            {"sender_country": "Iran", "body": "Let's discuss cooperation.",
+             "sequence": 1},
+            {"sender_country": "Japan", "body": "We can discuss civilian trade.",
+             "sequence": 4},
+        ])
+        self.assertNotIn("private_prompt", repr(task))
+        self.assertNotIn("provider_payload", repr(task))
+        rebuilt = ai_participation.build_meeting_chat_recovery_task(
+            state, "MEETING-1", "Germany", "m1")
+        self.assertEqual(rebuilt["chat_history"], task["chat_history"])
+        self.assertNotIn("forged sender", repr(rebuilt))
+
 if __name__ == "__main__":
     unittest.main()
