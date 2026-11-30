@@ -112,6 +112,23 @@ class AIContextAdapterTests(unittest.TestCase):
         self.assertEqual(
             [item["id"] for item in result["public_events"]], ["EV-000001"])
 
+    def test_visibility_normalization_blocks_common_private_spellings(self):
+        private_values = (
+            " NON-PUBLIC ", "not_public", "unpublished", "restricted",
+            "غیر عمومی", "غیر‌علنی", "CONFIDENTIAL",
+        )
+        for index, value in enumerate(private_values):
+            with self.subTest(value=value):
+                self.state["game_events"] = [{
+                    "id": "PRIVATE-%d" % index,
+                    "category": "diplomacy",
+                    "visibility": value,
+                    "country": "France",
+                }]
+                result = ai_context_adapter.build_public_context(
+                    self.state, FakeEngine)
+                self.assertEqual(result["public_events"], [])
+
     def test_confidential_conversation_linked_calendar_and_events_stay_private(self):
         self.state["conversation_sessions"] = [
             {"id": "CONV-SECRET", "visibility_mode": "confidential"},
