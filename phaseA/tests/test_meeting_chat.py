@@ -123,6 +123,22 @@ class MeetingChatTests(unittest.TestCase):
                 state, "CONV-000001", "ایران", "x" * 2001)
 
 
+    def test_append_uses_existing_message_sequence_when_counter_is_missing(self):
+        state = make_state()
+        session = state["conversation_sessions"][0]
+        session["messages"] = [{
+            "id": "CONV-000001-M0007",
+            "sender_country": "ایران",
+            "body": "پیام قبلی",
+            "date": "2026-11-29",
+            "sequence": 7,
+        }]
+        session.pop("message_sequence", None)
+        result = geopolitics.append_conversation_message(
+            state, "CONV-000001", "ایران", "پیام بعدی")
+        self.assertEqual(result["message"]["sequence"], 8)
+        self.assertEqual(result["message"]["id"], "CONV-000001-M0008")
+
     def test_multiple_ai_replies_can_follow_same_player_message(self):
         state = make_state()
         first = geopolitics.append_conversation_message(
