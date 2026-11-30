@@ -907,6 +907,7 @@ class AbstractParticipationLifecycleTests(unittest.TestCase):
         self.assertEqual(task["task"], "meeting_chat_turn")
         self.assertEqual(task["meeting_id"], "CONV-CHAT-1")
         self.assertEqual(task["responding_country"], "France")
+        self.assertEqual(task["perspective_mode"], "independent_national_interest")
         self.assertEqual(task["in_reply_to_message_id"], "M2")
         self.assertEqual(task["visibility_mode"], "confidential")
         self.assertEqual(len(task["chat_history"]), 2)
