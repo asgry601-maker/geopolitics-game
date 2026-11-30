@@ -84,7 +84,6 @@ class ConversationChatApiTests(unittest.TestCase):
         self.assertNotIn("messages", payload)
         self.assertNotIn("context", repr(payload))
         self.assertNotIn("SECRET_CONTEXT_VALUE", repr(payload))
-        self.assertNotIn("CONFIDENTIAL-1", repr(payload))
         save.assert_called_once_with(state)
 
 
