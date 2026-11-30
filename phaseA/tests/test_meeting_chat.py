@@ -52,6 +52,31 @@ class MeetingChatTests(unittest.TestCase):
             geopolitics.get_conversation_messages(
                 state, "CONV-000001", "فرانسه")
 
+    def test_chat_read_allowlists_message_fields_and_validates_sender(self):
+        state = make_state()
+        state["conversation_sessions"][0]["messages"] = [
+            {
+                "id": "safe-1", "sender_country": "ایران",
+                "body": "پیام قابل نمایش", "date": "2026-11-05",
+                "sequence": 1, "prompt": "private system prompt",
+                "provider_payload": {"secret": "must not leak"},
+            },
+            {
+                "id": "forged-1", "sender_country": "فرانسه",
+                "body": "فرستنده خارج از نشست",
+            },
+            "malformed-message",
+        ]
+        thread = geopolitics.get_conversation_messages(
+            state, "CONV-000001", "آلمان")
+        self.assertEqual(len(thread["messages"]), 1)
+        self.assertEqual(thread["messages"][0]["body"], "پیام قابل نمایش")
+        self.assertEqual(
+            set(thread["messages"][0]),
+            {"id", "sender_country", "body", "date", "sequence"})
+        self.assertNotIn("private system prompt", repr(thread))
+        self.assertNotIn("must not leak", repr(thread))
+
     def test_dashboard_session_snapshot_hides_threads_context_and_nonparticipant_sessions(self):
         state = make_state()
         session = state["conversation_sessions"][0]
