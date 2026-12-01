@@ -936,23 +936,11 @@ function initGlobe() {
     .atmosphereColor('#4b91d0')
     .atmosphereAltitude(0.16)
     .polygonsData([])
-    .polygonCapColor(function (f) {
-      if (f && f._kind === 'province') {
-        return PROV.sel === f._source ? 'rgba(255,158,44,0.48)' : 'rgba(46,230,214,0.12)';
-      }
-      return capColor(f);
-    })
+    .polygonCapColor(capColor)
     .polygonSideColor(function () { return 'rgba(23,39,50,0.98)'; })
-    .polygonStrokeColor(function (f) {
-      return f && f._kind === 'province' ? '#2ee6d6' : '#182c3a';
-    })
+    .polygonStrokeColor(function () { return '#182c3a'; })
     .polygonAltitude(function () { return 0.006; })
     .onPolygonClick(function (f) {
-      if (f && f._kind === 'province' && f._source) {
-        PROV.taken = Date.now();
-        provSelect(f._source);
-        return;
-      }
       if (PROV.taken && (Date.now() - PROV.taken) < 350) return;
       if (f._fa == null) { flash('این سرزمین در بازی حضور ندارد.'); return; }
       selectCountry(f._fa);
@@ -992,12 +980,7 @@ function initGlobe() {
 }
 function refreshPolygons() {
   if (!globe || !FEATS) return;
-  var data = FEATS.slice();
-  /* هر Feature استانی یک سطح مستقل و قابل انتخاب روی کره است. */
-  if (PROV && PROV.on && PROV.drawFeatures && PROV.drawFeatures.length) {
-    data = data.concat(PROV.drawFeatures);
-  }
-  globe.polygonsData(data);
+  globe.polygonsData(FEATS.slice());
   refreshLabels();
 }
 var LBL_COUNTRY = null, LBL_ALL = [], LBL_ACTIVE_ISO = null, LBL_ACTIVE_PROV = null, LBL_CACHE = {};
@@ -3399,9 +3382,10 @@ function renderCountryPanel(r) {
 /* ---------- فاز B2 — سیستم استان‌ها (سبک؛ بدون پردازش پرفریم) ---------- */
 var LAST_COUNTRY_R = null;   /* آخرین داده پنل کشور — برای رندر مجدد پنل پس از انتخاب استان */
 var PROV = {
-  on: true, idx: null, cache: {}, iso: null, requestId: 0,
-  sel: null, drawFeatures: [],
-  layerObj: null, linesMesh: null, step: null, taken: 0
+  on: true, idx: null, cache: {}, iso: null, requestId: 0,           /* کشوری که مرز استان‌هایش هم‌اکنون روی کره است */
+  sel: null,           /* استان انتخاب‌شده (یک feature) */
+  layerObj: null,      /* گروه THREE الحاقی به صحنه (مرز انتخاب‌شده) */
+  linesMesh: null, step: null, taken: 0
 };
 
 function provIso(fa) {
@@ -3530,48 +3514,22 @@ function provMakeLines(rings, alt, hex, op) {
 
 function provDisposeGroup() {
   var g = PROV.layerObj;
-  if (g) {
-    try { globe.scene().remove(g); } catch (e2) { /* محافظت */ }
-    for (var i = 0; i < g.children.length; i++) {
-      var c = g.children[i];
-      if (c && c.geometry && c.geometry.dispose) c.geometry.dispose();
-      if (c && c.material && c.material.dispose) c.material.dispose();
-    }
+  if (!g) return;
+  try { globe.scene().remove(g); } catch (e2) { /* محافظت */ }
+  for (var i = 0; i < g.children.length; i++) {
+    var c = g.children[i];
+    if (c && c.geometry && c.geometry.dispose) c.geometry.dispose();
+    if (c && c.material && c.material.dispose) c.material.dispose();
   }
-  PROV.layerObj = null;
-  PROV.linesMesh = null;
-  PROV.drawFeatures = [];
-  if (globe && FEATS) refreshPolygons();
+  PROV.layerObj = null; PROV.linesMesh = null;
 }
 
 function provShow(iso, requestId) {
   if (!globe || !iso) return;
   provData(iso, function (gj) {
     if (!gj || iso !== PROV.iso || !PROV.on || requestId !== PROV.requestId) return;
-    provDisposeGroup();
-    var features = (gj.features || []), clickable = [];
-    for (var i = 0; i < features.length; i++) {
-      var source = features[i];
-      if (!source || !source.geometry) continue;
-      clickable.push({
-        type: 'Feature',
-        geometry: source.geometry,
-        properties: source.properties || {},
-        _kind: 'province',
-        _source: source
-      });
-    }
-    PROV.drawFeatures = clickable;
-    var rings = provRings(gj);
-    if (rings.length) {
-      var grp = new THREE.Group();
-      var seg = provMakeLines(rings, provBuildAlt(), 0x2ee6d6, 0.7);
-      grp.add(seg);
-      PROV.linesMesh = seg;
-      PROV.layerObj = grp;
-      try { globe.scene().add(grp); } catch (e3) {}
-    }
-    refreshPolygons();
+    provDisposeGroup(); var rings=provRings(gj);
+    if(rings.length){var grp=new THREE.Group(),seg=provMakeLines(rings,provBuildAlt(),0x2ee6d6,0.7);grp.add(seg);PROV.linesMesh=seg;PROV.layerObj=grp;try{globe.scene().add(grp);}catch(e3){}}
     refreshLabels();
   });
 }
@@ -3624,7 +3582,6 @@ function provSelect(ft) {
   if (ft === PROV.sel) return;
   PROV.sel = ft;
   provRefreshSelLine();
-  refreshPolygons();
   provRenderPanel();
 }
 
@@ -3632,7 +3589,6 @@ function provClear() {
   if (!PROV.sel) return;
   PROV.sel = null;
   provRefreshSelLine();
-  refreshPolygons();
   provRenderPanel();
 }
 
