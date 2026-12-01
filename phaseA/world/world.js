@@ -917,19 +917,31 @@ function addSpaceBackdrop() {
 /* ---------- راه‌اندازی کره ---------- */
 function initGlobe() {
   var el = document.getElementById('globe');
-  globe = Globe({ animateIn: true })(el)
+  if (!el) throw new Error('عنصر نمایش کره با شناسه globe پیدا نشد.');
+  if (typeof Globe !== 'function' || typeof THREE === 'undefined') {
+    throw new Error('کتابخانه‌های سه‌بعدی بارگذاری نشده‌اند؛ فایل‌های lib/three.min.js و lib/globe.gl.min.js را بررسی کن.');
+  }
+
+  /* کره پایه مستقل از فایل تصویر زمین ساخته می‌شود؛ نبودن earth-dark.jpg
+     دیگر نباید باعث خالی ماندن صحنه شود. */
+  globe = Globe({ animateIn: false })(el)
     .backgroundColor('rgba(0,0,0,0)')
-    .globeImageUrl(TEX)
+    .globeMaterial(new THREE.MeshPhongMaterial({
+      color: 0x173247,
+      emissive: 0x071522,
+      specular: 0x31566b,
+      shininess: 9
+    }))
     .showAtmosphere(true)
-    .atmosphereColor('#3a77d0')
-    .atmosphereAltitude(0.19)
+    .atmosphereColor('#4b91d0')
+    .atmosphereAltitude(0.16)
     .polygonsData([])
     .polygonCapColor(capColor)
-    .polygonSideColor(function () { return 'rgba(35,48,57,0.96)'; })
-    .polygonStrokeColor(function () { return '#151c20'; })
-    .polygonAltitude(function () { return 0.019; })
+    .polygonSideColor(function () { return 'rgba(23,39,50,0.98)'; })
+    .polygonStrokeColor(function () { return '#182c3a'; })
+    .polygonAltitude(function () { return 0.006; })
     .onPolygonClick(function (f) {
-      if (PROV.taken && (Date.now() - PROV.taken) < 350) return;   /* کلیک متعلق به استان بود */
+      if (PROV.taken && (Date.now() - PROV.taken) < 350) return;
       if (f._fa == null) { flash('این سرزمین در بازی حضور ندارد.'); return; }
       selectCountry(f._fa);
     })
@@ -956,17 +968,16 @@ function initGlobe() {
   ctrl.minDistance = 140;
   ctrl.maxDistance = 500;
   globe.pointOfView({ lat: 27, lng: 48, altitude: 2.3 }, 0);
-  globe.width(el.clientWidth);
-  globe.height(el.clientHeight);
+  globe.width(Math.max(1, el.clientWidth));
+  globe.height(Math.max(1, el.clientHeight));
   addSpaceBackdrop();
-  /* ماژول نمایش جداگانه راه‌اندازی می‌شود؛ تا مرحله نهایی مخفی می‌ماند. */
   if (window.ShipsLayer) { ShipsLayer.init(globe, THREE); ShipsLayer.setVisible(false); }
   window.addEventListener('resize', function () {
-    globe.width(el.clientWidth);
-    globe.height(el.clientHeight);
+    if (!globe) return;
+    globe.width(Math.max(1, el.clientWidth));
+    globe.height(Math.max(1, el.clientHeight));
   });
 }
-
 function refreshPolygons() {
   if (!globe || !FEATS) return;
   globe.polygonsData(FEATS.slice());
@@ -1115,7 +1126,8 @@ function boot() {
   getJSON('data/country_map.json', function (m) {
     MAP = m;
     getJSON('data/countries.geojson', function (gj) {
-      FEATS = gj.features;\n      var reducedVertices = simplifyCountryGeometry(FEATS);
+      FEATS = gj.features;
+      var reducedVertices = simplifyCountryGeometry(FEATS);
       var neToFa = {};
       for (var fa in MAP) {
         if (MAP[fa].ne) neToFa[MAP[fa].ne] = fa;
@@ -3415,7 +3427,8 @@ function provRings(gj, wantTouched) {
         prev = lng + off;
         out.push([lat, lng + off]);
       }
-      var simplified = simplifyMapRing(out.map(function (pt) { return [pt[1], pt[0]]; }), 0.16);\n      rings.push(simplified.map(function (pt) { return [pt[1], pt[0]]; }));
+      var simplified = simplifyMapRing(out.map(function (pt) { return [pt[1], pt[0]]; }), 0.16);
+      rings.push(simplified.map(function (pt) { return [pt[1], pt[0]]; }));
     }
   }
   return rings;
