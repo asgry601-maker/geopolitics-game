@@ -38,7 +38,7 @@
     if(!tris || !tris.length) return null;
     var pos=[], idx=[];
     for(i=0;i<flat.length;i++){
-      var p=vec(flat[i].x,flat[i].y,R+0.002);
+      var p=vec(flat[i].x,flat[i].y,level==='region'?R+0.004:R+0.002);
       pos.push(p.x,p.y,p.z);
     }
     for(i=0;i<tris.length;i++) idx.push(tris[i][0],tris[i][1],tris[i][2]);
@@ -122,6 +122,7 @@
     return p.ISO_A3 || p.ADM0_A3 || p.SOV_A3 || p.iso_a3 || null;
   }
   function loadRegions(group) {
+    if(D.selectedCountry && D.selectedCountry!==group) D.selectedCountry.visible=true;
     clearLayer(D.regionLayer); D.regionMeshes=[]; D.selectedRegion=null;
     var f=group.userData.feature, iso=findISO(f);
     if(!iso || iso==='-99') return;
@@ -138,6 +139,7 @@
         D.regionLayer.add(g); D.regionMeshes.push(g); edge.push(fs[i]);
       }
       addBoundaries(D.regionLayer,edge,0x183f48);
+      if(D.regionMeshes.length) group.visible=false;
     };
     req.send(null);
   }
@@ -146,6 +148,7 @@
     var level=group.userData.level;
     if(level==='country'){
       D.selectedCountry=group;
+      group.visible=true;
       setSelected(group,0xe6a45c);
       clearLayer(D.regionLayer); D.regionMeshes=[];
       loadRegions(group);
