@@ -413,6 +413,8 @@ for rel_path, disk in [
     ("", os.path.join(HERE, "world", "world.html")),
     ("world.html", os.path.join(HERE, "world", "world.html")),
     ("world.js", os.path.join(HERE, "world", "world.js")),
+    ("world/globe_d_preview.html", os.path.join(HERE, "world", "globe_d_preview.html")),
+    ("world/globe_d_engine.js", os.path.join(HERE, "world", "globe_d_engine.js")),
     ("lib/three.min.js", os.path.join(HERE, "lib", "three.min.js")),
     ("lib/globe.gl.min.js", os.path.join(HERE, "lib", "globe.gl.min.js")),
     ("data/countries.geojson", os.path.join(HERE, "data", "countries.geojson")),
