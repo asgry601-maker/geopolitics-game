@@ -86,6 +86,26 @@ function capColor(f) {
   return (MODE === 'pol') ? polColor(f._fa) : geoColor(f._fa);
 }
 
+/* ---------- پس‌زمینه فضایی سبک (سازگار با WebGL 1 و سخت‌افزار قدیمی) ---------- */
+var SPACE_BACKDROP = null;
+function addSpaceBackdrop() {
+  if (!globe || !THREE || SPACE_BACKDROP) return;
+  var positions = [];
+  /* ستاره‌ها روی پوسته‌ای دورتر از کره؛ تعداد محدود برای حفظ FPS */
+  for (var i = 0; i < 260; i++) {
+    var y = 2 * (i / 260) - 1;
+    var a = i * 2.399963229728653;
+    var r = Math.sqrt(Math.max(0, 1 - y * y));
+    var radius = 620 + (i % 7) * 24;
+    positions.push(Math.cos(a) * r * radius, y * radius, Math.sin(a) * r * radius);
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
+  var mat = new THREE.PointsMaterial({ color: 0x9db7d2, size: 1.35, transparent: true, opacity: 0.58, sizeAttenuation: false });
+  SPACE_BACKDROP = new THREE.Points(geo, mat);
+  try { globe.scene().add(SPACE_BACKDROP); } catch (e) { SPACE_BACKDROP = null; }
+}
+
 /* ---------- راه‌اندازی کره ---------- */
 function initGlobe() {
   var el = document.getElementById('globe');
@@ -94,13 +114,13 @@ function initGlobe() {
     .globeImageUrl(TEX)
     .showAtmosphere(true)
     .atmosphereColor('#3a77d0')
-    .atmosphereAltitude(0.16)
+    .atmosphereAltitude(0.19)
     .polygonsData([])
     .polygonCapColor(capColor)
-    .polygonSideColor(function () { return 'rgba(20,28,45,0.85)'; })
-    .polygonStrokeColor(function () { return '#0a0f1a'; })
+    .polygonSideColor(function () { return 'rgba(35,48,57,0.96)'; })
+    .polygonStrokeColor(function () { return '#151c20'; })
     .polygonAltitude(function (f) {
-      return (SELECTED && f._fa === SELECTED) ? 0.055 : 0.012;
+      return (SELECTED && f._fa === SELECTED) ? 0.065 : 0.019;
     })
     .onPolygonClick(function (f) {
       if (PROV.taken && (Date.now() - PROV.taken) < 350) return;   /* کلیک متعلق به استان بود */
@@ -132,6 +152,7 @@ function initGlobe() {
   globe.pointOfView({ lat: 27, lng: 48, altitude: 2.3 }, 0);
   globe.width(el.clientWidth);
   globe.height(el.clientHeight);
+  addSpaceBackdrop();
   window.addEventListener('resize', function () {
     globe.width(el.clientWidth);
     globe.height(el.clientHeight);
