@@ -853,6 +853,42 @@ function geoColor(fa) {
   return REGION_COLORS[reg] || '#6b7280';
 }
 
+/* ---------- هندسه کم‌جزئیات نقشه؛ مناسب WebGL1 و کارت‌های گرافیک قدیمی ---------- */
+function simplifyMapRing(ring, tolerance) {
+  if (!ring || ring.length < 5) return ring;
+  var n = ring.length - 1, keep = new Array(n), stack = [[0, n - 1]];
+  keep[0] = true; keep[n - 1] = true;
+  var tol2 = tolerance * tolerance;
+  while (stack.length) {
+    var span = stack.pop(), a = ring[span[0]], b = ring[span[1]];
+    var dx = b[0] - a[0], dy = b[1] - a[1], den = dx * dx + dy * dy;
+    var best = tol2, bestAt = -1;
+    for (var q = span[0] + 1; q < span[1]; q++) {
+      var p = ring[q], t = den ? Math.max(0, Math.min(1, ((p[0]-a[0])*dx + (p[1]-a[1])*dy) / den)) : 0;
+      var ex = p[0] - (a[0] + t * dx), ey = p[1] - (a[1] + t * dy), d2 = ex*ex + ey*ey;
+      if (d2 > best) { best = d2; bestAt = q; }
+    }
+    if (bestAt >= 0) { keep[bestAt] = true; stack.push([span[0], bestAt], [bestAt, span[1]]); }
+  }
+  var out = [];
+  for (var i = 0; i < n; i++) if (keep[i]) out.push(ring[i]);
+  out.push(out[0]);
+  return out.length >= 4 ? out : ring;
+}
+function simplifyCountryGeometry(features) {
+  var changed = 0;
+  for (var i = 0; i < features.length; i++) {
+    var g = features[i] && features[i].geometry;
+    if (!g || !g.coordinates) continue;
+    var polys = g.type === 'Polygon' ? [g.coordinates] : (g.type === 'MultiPolygon' ? g.coordinates : []);
+    for (var p = 0; p < polys.length; p++) for (var r = 0; r < polys[p].length; r++) {
+      var before = polys[p][r].length, after = simplifyMapRing(polys[p][r], 0.10);
+      if (after !== polys[p][r]) { polys[p][r] = after; changed += before - after.length; }
+    }
+  }
+  return changed;
+}
+
 function capColor(f) {
   if (f._fa == null) return C_ORPHAN;
   if (SELECTED && f._fa === SELECTED) return C_SEL;
@@ -1079,7 +1115,7 @@ function boot() {
   getJSON('data/country_map.json', function (m) {
     MAP = m;
     getJSON('data/countries.geojson', function (gj) {
-      FEATS = gj.features;
+      FEATS = gj.features;\n      var reducedVertices = simplifyCountryGeometry(FEATS);
       var neToFa = {};
       for (var fa in MAP) {
         if (MAP[fa].ne) neToFa[MAP[fa].ne] = fa;
@@ -3357,6 +3393,10 @@ function provRings(gj, wantTouched) {
   var rings = [];
   var fs = (gj && gj.features) || [];
   for (var i = 0; i < fs.length; i++) {
+    /* استان‌های بسیار کوچک از لایهٔ مرز درشت حذف می‌شوند تا نقشه به نواحی بزرگ‌تر و خواناتر تقسیم شود؛
+       دادهٔ اصلی، انتخاب استان و پنل اطلاعات دست‌نخورده باقی می‌ماند. */
+    var areaForDisplay = provAreaKm2(fs[i]);
+    if (areaForDisplay != null && areaForDisplay < 9000) continue;
     var g = fs[i] && fs[i].geometry;
     if (!g || !g.coordinates) continue;
     var polys = (g.type === 'Polygon') ? [g.coordinates] :
@@ -3375,7 +3415,7 @@ function provRings(gj, wantTouched) {
         prev = lng + off;
         out.push([lat, lng + off]);
       }
-      rings.push(out);
+      var simplified = simplifyMapRing(out.map(function (pt) { return [pt[1], pt[0]]; }), 0.16);\n      rings.push(simplified.map(function (pt) { return [pt[1], pt[0]]; }));
     }
   }
   return rings;
