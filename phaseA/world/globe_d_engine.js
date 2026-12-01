@@ -81,6 +81,7 @@
     var geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
     var line=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:color,transparent:true,opacity:.72}));
+    line.raycast=function(){}; /* مرزها تزئینی‌اند؛ مانع انتخاب سطح نشوند */
     layer.add(line);
   }
   function clearLayer(layer) {
@@ -177,10 +178,15 @@
       D.pointer.x=((e.clientX-rect.left)/rect.width)*2-1;
       D.pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;
       D.raycaster.setFromCamera(D.pointer,D.camera);
-      var targets=D.regionMeshes.length?D.regionLayer.children:D.countryLayer.children;
-      var hits=D.raycaster.intersectObjects(targets,true);
+      var hits=[], group=null, obj=null;
+      if(D.regionMeshes.length){
+        hits=D.raycaster.intersectObjects(D.regionLayer.children,true);
+      }
+      if(!hits.length){
+        hits=D.raycaster.intersectObjects(D.countryLayer.children,true);
+      }
       if(hits.length){
-        var obj=hits[0].object, group=obj.parent;
+        obj=hits[0].object; group=obj.parent;
         while(group && !group.userData.level) group=group.parent;
         if(group) select(group);
       }
