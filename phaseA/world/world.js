@@ -3541,6 +3541,7 @@ function provDisposeGroup() {
   PROV.layerObj = null;
   PROV.linesMesh = null;
   PROV.drawFeatures = [];
+  if (globe && FEATS) refreshPolygons();
 }
 
 function provShow(iso, requestId) {
@@ -3623,6 +3624,7 @@ function provSelect(ft) {
   if (ft === PROV.sel) return;
   PROV.sel = ft;
   provRefreshSelLine();
+  refreshPolygons();
   provRenderPanel();
 }
 
@@ -3630,6 +3632,7 @@ function provClear() {
   if (!PROV.sel) return;
   PROV.sel = null;
   provRefreshSelLine();
+  refreshPolygons();
   provRenderPanel();
 }
 
